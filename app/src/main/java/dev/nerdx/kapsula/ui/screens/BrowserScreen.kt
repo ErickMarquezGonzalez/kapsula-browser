@@ -1,0 +1,835 @@
+package dev.nerdx.kapsula.ui.screens
+
+import android.content.ClipData
+import android.content.Intent
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.filled.Rule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.nerdx.kapsula.data.db.ContainerEntity
+import dev.nerdx.kapsula.ui.BrowserViewModel
+import dev.nerdx.kapsula.ui.Screen
+import dev.nerdx.kapsula.ui.Suggestion
+import dev.nerdx.kapsula.ui.components.ContainerBadge
+import dev.nerdx.kapsula.ui.components.ContainerChip
+import dev.nerdx.kapsula.ui.components.ContainerPickerSheet
+import dev.nerdx.kapsula.ui.components.ContainerVisuals
+import dev.nerdx.kapsula.ui.components.PickerChoice
+import dev.nerdx.kapsula.ui.theme.K
+import dev.nerdx.kapsula.ui.theme.Mono
+import dev.nerdx.kapsula.util.UrlUtils
+import dev.nerdx.kapsula.web.BrowserTab
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+
+private sealed interface Picker {
+    data object NewTab : Picker
+    data object Reopen : Picker
+    data object AssignRule : Picker
+    data class Link(val url: String) : Picker
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowserScreen(vm: BrowserViewModel) {
+    val tm = vm.tabs
+    val tab = tm.selected
+    val containers by vm.containers.collectAsStateWithLifecycle()
+    val containerMap = remember(containers) { containers.associateBy { it.id } }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+
+    var addressFocused by remember { mutableStateOf(false) }
+    val address = rememberTextFieldState()
+    var picker by remember { mutableStateOf<Picker?>(null) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showOverview by remember { mutableStateOf(false) }
+    val suggestions = remember { mutableStateListOf<Suggestion>() }
+
+    val look = ContainerVisuals.look(tab?.containerId, tab?.isPrivate == true, containerMap)
+
+    LaunchedEffect(addressFocused, tab?.id) {
+        if (addressFocused) {
+            val url = tab?.url.orEmpty()
+            address.edit { replace(0, length, url); selection = TextRange(0, url.length) }
+        }
+    }
+    LaunchedEffect(addressFocused) {
+        if (!addressFocused) { suggestions.clear(); return@LaunchedEffect }
+        snapshotFlow { address.text.toString() }.collectLatest { text ->
+            delay(120)
+            val list = if (text == tab?.url) emptyList() else vm.suggest(text)
+            suggestions.clear(); suggestions.addAll(list)
+        }
+    }
+
+    fun submit(text: String) {
+        focusManager.clearFocus(); keyboard?.hide()
+        tm.submit(text)
+    }
+
+    BackHandler(enabled = addressFocused) { focusManager.clearFocus() }
+    BackHandler(enabled = !addressFocused && (tm.customView != null || tab?.canGoBack == true)) { tm.goBack() }
+    BackHandler(enabled = !addressFocused && tm.customView == null && tab?.canGoBack != true && tab != null && !tab.isBlank) {
+        // Sin historial atrás: si la pestaña fue abierta desde otra, ciérrala; si no, vuelve al inicio.
+        if (tm.tabs.size > 1) tab?.let { tm.close(it.id) } else tm.goHome()
+    }
+
+    Box(Modifier.fillMaxSize().background(K.Bg)) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+            // ------------------------------------------------ barra superior
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.clip(RoundedCornerShape(50)).clickable { picker = Picker.Reopen }.padding(4.dp)) {
+                    ContainerBadge(look, size = 30.dp)
+                }
+                Spacer(Modifier.width(6.dp))
+                AddressField(
+                    value = address,
+                    focused = addressFocused,
+                    tab = tab,
+                    accent = look.color,
+                    onFocus = { addressFocused = it },
+                    onSubmit = { submit(address.text.toString()) },
+                    modifier = Modifier.weight(1f),
+                )
+                if (addressFocused) {
+                    IconButton(onClick = { address.clearText() }) { Icon(Icons.Filled.Close, "Borrar", tint = K.TextDim) }
+                } else {
+                    TopBarExtras(vm, tab)
+                    IconButton(onClick = { tm.reload() }) {
+                        Icon(if (tab?.loading == true) Icons.Filled.Close else Icons.Filled.Refresh, "Recargar", tint = K.Text)
+                    }
+                }
+            }
+            // ------------------------------------------------ progreso
+            Box(Modifier.fillMaxWidth().height(2.dp).background(look.color.copy(alpha = 0.25f))) {
+                if (tab != null && tab.loading && tab.progress < 100) {
+                    Box(Modifier.fillMaxWidth(tab.progress / 100f).height(2.dp).background(look.color))
+                }
+            }
+            // ------------------------------------------------ contenido
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val wv = tab?.webView
+                if (tab == null || wv == null) {
+                    StartPage(vm, tab, look, containers, onOpen = { submit(it) }, onPickContainer = { picker = Picker.NewTab })
+                } else {
+                    WebViewHost(wv, Modifier.fillMaxSize())
+                }
+                if (addressFocused) {
+                    SuggestionPanel(address.text.toString(), suggestions, onPick = { submit(it) })
+                }
+            }
+            if (!addressFocused) {
+                TabStrip(
+                    tabs = tm.tabs,
+                    selectedId = tm.selectedId,
+                    containerMap = containerMap,
+                    onSelect = { tm.select(it) },
+                    onClose = { tm.close(it) },
+                    onNew = { picker = Picker.NewTab },
+                )
+                BottomBar(
+                    canBack = tab?.canGoBack == true || tm.customView != null,
+                    canForward = tab?.canGoForward == true,
+                    tabCount = tm.tabs.size,
+                    onBack = { tm.goBack() },
+                    onForward = { tm.goForward() },
+                    onHome = { tm.goHome() },
+                    onTabs = { showOverview = true },
+                    onMenu = { showMenu = true },
+                    menu = {
+                        BrowserMenu(
+                            vm = vm, tab = tab, expanded = showMenu, onDismiss = { showMenu = false },
+                            onNewTabIn = { picker = Picker.NewTab },
+                            onReopen = { picker = Picker.Reopen },
+                            onAssign = { picker = Picker.AssignRule },
+                        )
+                    },
+                )
+            }
+        }
+
+        // ------------------------------------------------ pantalla completa (video)
+        tm.customView?.let { view ->
+            AndroidView(
+                factory = { ctx -> FrameLayout(ctx).apply { setBackgroundColor(android.graphics.Color.BLACK) } },
+                update = { frame ->
+                    if (frame.childCount == 0 || frame.getChildAt(0) !== view) {
+                        frame.removeAllViews()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        frame.addView(view, FrameLayout.LayoutParams(-1, -1))
+                    }
+                },
+                onRelease = { it.removeAllViews() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        BrowserOverlays(vm)
+    }
+
+    // ------------------------------------------------ hojas y diálogos
+    when (val p = picker) {
+        null -> Unit
+        Picker.NewTab -> ContainerPickerSheet(
+            title = "Nueva pestaña en…",
+            containers = containers,
+            containersSupported = tm.containersSupported,
+            onPick = { choice ->
+                picker = null
+                when (choice) {
+                    is PickerChoice.Container -> tm.openTab(containerId = choice.id)
+                    PickerChoice.Private -> tm.openTab(private = true)
+                }
+            },
+            onManage = { picker = null; vm.screen = Screen.Containers },
+            onDismiss = { picker = null },
+        )
+        Picker.Reopen -> if (tab != null) ContainerPickerSheet(
+            title = if (tab.isBlank) "Cambiar contenedor de esta pestaña" else "Reabrir en otro contenedor",
+            subtitle = tab.url.takeIf { it.isNotBlank() },
+            containers = containers,
+            containersSupported = tm.containersSupported,
+            onPick = { choice ->
+                picker = null
+                when (choice) {
+                    is PickerChoice.Container -> tm.reopenIn(tab, choice.id)
+                    PickerChoice.Private -> tm.reopenIn(tab, null, private = true)
+                }
+            },
+            onManage = { picker = null; vm.screen = Screen.Containers },
+            onDismiss = { picker = null },
+        ) else picker = null
+        Picker.AssignRule -> if (tab != null && !tab.isBlank) ContainerPickerSheet(
+            title = "Abrir siempre ${UrlUtils.displayHost(tab.url)} en…",
+            containers = containers,
+            containersSupported = tm.containersSupported,
+            showNoContainer = false,
+            showPrivate = false,
+            onPick = { choice ->
+                picker = null
+                if (choice is PickerChoice.Container && choice.id != null) vm.assignSiteToContainer(tab, choice.id)
+            },
+            onManage = { picker = null; vm.screen = Screen.Rules },
+            onDismiss = { picker = null },
+        ) else picker = null
+        is Picker.Link -> ContainerPickerSheet(
+            title = "Abrir enlace en…",
+            subtitle = p.url,
+            containers = containers,
+            containersSupported = tm.containersSupported,
+            onPick = { choice ->
+                picker = null
+                when (choice) {
+                    is PickerChoice.Container -> tm.openTab(p.url, choice.id, applyRules = false, after = tab)
+                    PickerChoice.Private -> tm.openTab(p.url, private = true, after = tab)
+                }
+            },
+            onDismiss = { picker = null },
+        )
+    }
+
+    if (showOverview) {
+        TabsOverview(
+            tabs = tm.tabs, selectedId = tm.selectedId, containerMap = containerMap,
+            onSelect = { tm.select(it); showOverview = false },
+            onClose = { tm.close(it) },
+            onCloseAll = { tm.closeAll(); showOverview = false },
+            onNew = { showOverview = false; picker = Picker.NewTab },
+            onDismiss = { showOverview = false },
+        )
+    }
+
+    tm.linkMenu?.let { req ->
+        val source = tm.tabs.firstOrNull { it.id == req.tabId }
+        LinkMenuSheet(
+            linkUrl = req.linkUrl, imageUrl = req.imageUrl,
+            onDismiss = { tm.linkMenu = null },
+            onOpenNew = { url -> tm.linkMenu = null; tm.openTab(url, source?.containerId, private = source?.isPrivate == true, after = source) },
+            onOpenBackground = { url -> tm.linkMenu = null; tm.openTab(url, source?.containerId, private = source?.isPrivate == true, select = false, after = source) },
+            onOpenInContainer = { url -> tm.linkMenu = null; picker = Picker.Link(url) },
+            containersSupported = tm.containersSupported,
+            onCopy = { url ->
+                tm.linkMenu = null
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("url", url))) }
+                vm.toast("Enlace copiado")
+            },
+            onShare = { url ->
+                tm.linkMenu = null
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
+            },
+            onDownload = { url -> tm.linkMenu = null; source?.let { tm.download(it, url) } },
+        )
+    }
+}
+
+/** Huecos para elementos que agregan fases posteriores (escudo, botón de limpiar). */
+@Composable
+fun TopBarExtras(vm: BrowserViewModel, tab: BrowserTab?) {
+}
+
+/** Capas superpuestas que agregan fases posteriores. */
+@Composable
+fun BrowserOverlays(vm: BrowserViewModel) {
+}
+
+@Composable
+private fun AddressField(
+    value: TextFieldState,
+    focused: Boolean,
+    tab: BrowserTab?,
+    accent: Color,
+    onFocus: (Boolean) -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    Box(
+        modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(K.SurfaceHigh)
+            .border(1.dp, if (focused) accent else K.Line, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        BasicTextField(
+            state = value,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            textStyle = TextStyle(color = K.Text, fontSize = 14.sp, fontFamily = Mono),
+            cursorBrush = SolidColor(accent),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+            onKeyboardAction = { onSubmit() },
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { onFocus(it.isFocused) },
+            decorator = { inner ->
+                if (!focused) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val url = tab?.url.orEmpty()
+                        if (url.startsWith("https://")) {
+                            Icon(Icons.Filled.Lock, "Segura", tint = K.Neon, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                        } else if (url.isNotEmpty()) {
+                            Icon(Icons.Filled.Public, null, tint = K.Amber, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            if (url.isEmpty()) "Buscar o escribir dirección" else UrlUtils.displayHost(url),
+                            color = if (url.isEmpty()) K.TextDim else K.Text,
+                            fontFamily = Mono, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(Modifier.size(0.dp)) { inner() }
+                } else inner()
+            },
+        )
+    }
+}
+
+@Composable
+fun WebViewHost(webView: WebView, modifier: Modifier = Modifier) {
+    AndroidView(
+        factory = { ctx -> FrameLayout(ctx) },
+        update = { frame ->
+            if (frame.childCount != 1 || frame.getChildAt(0) !== webView) {
+                frame.removeAllViews()
+                (webView.parent as? ViewGroup)?.removeView(webView)
+                frame.addView(webView, FrameLayout.LayoutParams(-1, -1))
+            }
+        },
+        onRelease = { it.removeAllViews() },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SuggestionPanel(query: String, items: List<Suggestion>, onPick: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().background(K.Bg)) {
+        if (query.isNotBlank()) {
+            item {
+                SuggestionRow(Icons.Filled.Search, query, "Buscar o ir") { onPick(query) }
+            }
+        }
+        items(items, key = { it.url }) { s ->
+            SuggestionRow(
+                if (s.fromBookmark) Icons.Filled.Bookmark else Icons.Filled.History,
+                s.title.ifBlank { s.url }, s.url,
+            ) { onPick(s.url) }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = K.Cyan, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, color = K.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+            Text(subtitle, color = K.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontFamily = Mono)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TabStrip(
+    tabs: List<BrowserTab>,
+    selectedId: String?,
+    containerMap: Map<String, ContainerEntity>,
+    onSelect: (String) -> Unit,
+    onClose: (String) -> Unit,
+    onNew: () -> Unit,
+) {
+    val state = rememberLazyListState()
+    val selIndex = tabs.indexOfFirst { it.id == selectedId }
+    LaunchedEffect(selIndex, tabs.size) { if (selIndex >= 0) state.animateScrollToItem(selIndex) }
+    Row(
+        Modifier.fillMaxWidth().background(K.Surface).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LazyRow(
+            state = state,
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
+        ) {
+            items(tabs, key = { it.id }) { t ->
+                val look = ContainerVisuals.look(t.containerId, t.isPrivate, containerMap)
+                val selected = t.id == selectedId
+                Row(
+                    Modifier
+                        .height(34.dp)
+                        .widthIn(max = 168.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) look.color.copy(alpha = 0.14f) else K.SurfaceHigh)
+                        .border(1.dp, if (selected) look.color else K.Line, RoundedCornerShape(8.dp))
+                        .clickable { onSelect(t.id) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(4.dp).fillMaxHeightCompat().background(look.color))
+                    Spacer(Modifier.width(6.dp))
+                    Icon(look.icon, null, tint = look.color, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        tabLabel(t), color = if (selected) K.Text else K.TextDim, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Box(
+                        Modifier.size(28.dp).clip(RoundedCornerShape(50)).clickable { onClose(t.id) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Close, "Cerrar", tint = K.TextDim, modifier = Modifier.size(14.dp)) }
+                }
+            }
+        }
+        IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "Nueva pestaña", tint = K.Neon) }
+    }
+}
+
+private fun Modifier.fillMaxHeightCompat() = this.then(Modifier.height(34.dp))
+
+fun tabLabel(t: BrowserTab): String = when {
+    t.title.isNotBlank() -> t.title
+    t.url.isNotBlank() -> UrlUtils.displayHost(t.url)
+    else -> "Nueva pestaña"
+}
+
+@Composable
+private fun BottomBar(
+    canBack: Boolean,
+    canForward: Boolean,
+    tabCount: Int,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onHome: () -> Unit,
+    onTabs: () -> Unit,
+    onMenu: () -> Unit,
+    menu: @Composable () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().background(K.Surface).padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack, enabled = canBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = if (canBack) K.Text else K.Line)
+        }
+        IconButton(onClick = onForward, enabled = canForward) {
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, "Adelante", tint = if (canForward) K.Text else K.Line)
+        }
+        IconButton(onClick = onHome) { Icon(Icons.Filled.Home, "Inicio", tint = K.Text) }
+        IconButton(onClick = onTabs) {
+            Box(
+                Modifier.size(24.dp).border(1.5.dp, K.Neon, RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (tabCount > 99) ":D" else "$tabCount", color = K.Neon, fontSize = 11.sp, fontFamily = Mono)
+            }
+        }
+        Box {
+            IconButton(onClick = onMenu) { Icon(Icons.Filled.MoreVert, "Menú", tint = K.Text) }
+            menu()
+        }
+    }
+}
+
+@Composable
+private fun BrowserMenu(
+    vm: BrowserViewModel,
+    tab: BrowserTab?,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onNewTabIn: () -> Unit,
+    onReopen: () -> Unit,
+    onAssign: () -> Unit,
+) {
+    val context = LocalContext.current
+    val tm = vm.tabs
+    val hasPage = tab != null && !tab.isBlank
+    val bookmarked by (if (hasPage) vm.isBookmarked(tab.url) else kotlinx.coroutines.flow.flowOf(false))
+        .collectAsState(initial = false)
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = K.SurfaceHigh) {
+        MenuItem("Nueva pestaña en…", Icons.Filled.Add) { onDismiss(); onNewTabIn() }
+        if (tm.containersSupported) {
+            MenuItem("Nueva pestaña privada", Icons.Filled.VisibilityOff) { onDismiss(); tm.openTab(private = true) }
+        }
+        if (hasPage) {
+            HorizontalDivider(color = K.Line)
+            MenuItem(if (bookmarked) "Quitar de favoritos" else "Añadir a favoritos", if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder) {
+                onDismiss(); vm.toggleBookmark(tab)
+            }
+            MenuItem("Compartir", Icons.Filled.Share) {
+                onDismiss()
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), null))
+            }
+            if (tm.containersSupported) {
+                MenuItem("Reabrir en otro contenedor", Icons.Filled.SwapHoriz) { onDismiss(); onReopen() }
+                MenuItem("Abrir siempre este sitio en…", Icons.AutoMirrored.Filled.Rule) { onDismiss(); onAssign() }
+            }
+        }
+        HorizontalDivider(color = K.Line)
+        MenuItem("Favoritos", Icons.Filled.Bookmark) { onDismiss(); vm.screen = Screen.Bookmarks }
+        MenuItem("Historial", Icons.Filled.History) { onDismiss(); vm.screen = Screen.History }
+        MenuItem("Descargas", Icons.Filled.Download) { onDismiss(); vm.screen = Screen.Downloads }
+        if (tm.containersSupported) {
+            MenuItem("Contenedores", Icons.Filled.Inventory2) { onDismiss(); vm.screen = Screen.Containers }
+            MenuItem("Reglas por dominio", Icons.AutoMirrored.Filled.Rule) { onDismiss(); vm.screen = Screen.Rules }
+        }
+        MenuItem("Ajustes", Icons.Filled.Settings) { onDismiss(); vm.screen = Screen.Settings }
+    }
+}
+
+@Composable
+private fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(text, color = K.Text) },
+        leadingIcon = { Icon(icon, null, tint = K.Cyan) },
+        onClick = onClick,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StartPage(
+    vm: BrowserViewModel,
+    tab: BrowserTab?,
+    look: ContainerVisuals.Look,
+    containers: List<ContainerEntity>,
+    onOpen: (String) -> Unit,
+    onPickContainer: () -> Unit,
+) {
+    val bookmarks by vm.graph.bookmarks.bookmarks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val blink = rememberInfiniteTransition(label = "cursor")
+    val alpha by blink.animateFloat(1f, 0f, infiniteRepeatable(tween(530), RepeatMode.Reverse), label = "a")
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(36.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("> KAPSULA", fontFamily = Mono, color = K.Neon, fontSize = 34.sp)
+            Text("_", fontFamily = Mono, color = K.Neon.copy(alpha = alpha), fontSize = 34.sp)
+        }
+        Text("navegador con contenedores", fontFamily = Mono, color = K.TextDim, fontSize = 12.sp)
+        Spacer(Modifier.height(20.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).clickable(enabled = tab != null && vm.tabs.containersSupported) { onPickContainer() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ContainerChip(look)
+        }
+        if (tab?.isPrivate == true) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Pestaña privada: no guarda historial y sus cookies se borran al cerrar la última pestaña privada.",
+                color = K.Private, fontSize = 12.sp, fontFamily = Mono,
+            )
+        }
+        if (bookmarks.isNotEmpty()) {
+            Spacer(Modifier.height(32.dp))
+            Text("// favoritos", color = K.Cyan, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                bookmarks.take(12).forEach { b ->
+                    Column(
+                        Modifier
+                            .width(96.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(K.SurfaceHigh)
+                            .border(1.dp, K.Line, RoundedCornerShape(10.dp))
+                            .clickable { onOpen(b.url) }
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(32.dp).background(K.Bg, RoundedCornerShape(8.dp)).border(1.dp, K.Neon.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(UrlUtils.displayHost(b.url).take(1).uppercase(), color = K.Neon, fontFamily = Mono)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(b.title, color = K.Text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        if (vm.tabs.containersSupported && containers.isNotEmpty()) {
+            Spacer(Modifier.height(28.dp))
+            Text("// abrir en contenedor", color = K.Cyan, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            val map = containers.associateBy { it.id }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                containers.forEach { c ->
+                    Box(Modifier.clip(RoundedCornerShape(50)).clickable { vm.tabs.openTab(containerId = c.id) }.padding(2.dp)) {
+                        ContainerChip(ContainerVisuals.look(c.id, false, map))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TabsOverview(
+    tabs: List<BrowserTab>,
+    selectedId: String?,
+    containerMap: Map<String, ContainerEntity>,
+    onSelect: (String) -> Unit,
+    onClose: (String) -> Unit,
+    onCloseAll: () -> Unit,
+    onNew: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var confirmCloseAll by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = K.Surface) {
+        Column(Modifier.navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("> pestañas [${tabs.size}]", fontFamily = Mono, color = K.Neon, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { confirmCloseAll = true }) { Text("Cerrar todas", color = K.Red) }
+                IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "Nueva", tint = K.Neon) }
+            }
+            LazyColumn(Modifier.heightIn(max = 520.dp)) {
+                itemsIndexed(tabs, key = { _, t -> t.id }) { _, t ->
+                    val look = ContainerVisuals.look(t.containerId, t.isPrivate, containerMap)
+                    val selected = t.id == selectedId
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) look.color.copy(alpha = 0.12f) else K.SurfaceHigh)
+                            .border(1.dp, if (selected) look.color else K.Line, RoundedCornerShape(10.dp))
+                            .clickable { onSelect(t.id) }
+                            .padding(start = 0.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(5.dp).height(56.dp).background(look.color))
+                        Spacer(Modifier.width(10.dp))
+                        ContainerBadge(look, size = 26.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(tabLabel(t), color = K.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                            Text(
+                                (if (t.url.isBlank()) "" else UrlUtils.displayHost(t.url) + "  ·  ") + look.name +
+                                    if (t.isSuspended) "  ·  suspendida" else "",
+                                color = K.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, fontFamily = Mono,
+                            )
+                        }
+                        IconButton(onClick = { onClose(t.id) }) { Icon(Icons.Filled.Close, "Cerrar", tint = K.TextDim) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+    if (confirmCloseAll) {
+        AlertDialog(
+            onDismissRequest = { confirmCloseAll = false },
+            title = { Text("¿Cerrar todas las pestañas?", fontFamily = Mono) },
+            confirmButton = { TextButton(onClick = { confirmCloseAll = false; onCloseAll() }) { Text("Cerrar", color = K.Red) } },
+            dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Cancelar") } },
+            containerColor = K.SurfaceHigh,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LinkMenuSheet(
+    linkUrl: String?,
+    imageUrl: String?,
+    containersSupported: Boolean,
+    onDismiss: () -> Unit,
+    onOpenNew: (String) -> Unit,
+    onOpenBackground: (String) -> Unit,
+    onOpenInContainer: (String) -> Unit,
+    onCopy: (String) -> Unit,
+    onShare: (String) -> Unit,
+    onDownload: (String) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = K.Surface) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text(
+                linkUrl ?: imageUrl ?: "", color = K.TextDim, fontFamily = Mono, fontSize = 12.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            if (linkUrl != null) {
+                SheetAction("Abrir en pestaña nueva") { onOpenNew(linkUrl) }
+                SheetAction("Abrir en segundo plano") { onOpenBackground(linkUrl) }
+                if (containersSupported) SheetAction("Abrir en otro contenedor…", K.Cyan) { onOpenInContainer(linkUrl) }
+                SheetAction("Copiar enlace") { onCopy(linkUrl) }
+                SheetAction("Compartir enlace") { onShare(linkUrl) }
+                SheetAction("Descargar enlace") { onDownload(linkUrl) }
+            }
+            if (imageUrl != null && (imageUrl.startsWith("http"))) {
+                HorizontalDivider(color = K.Line, modifier = Modifier.padding(vertical = 4.dp))
+                SheetAction("Abrir imagen en pestaña nueva") { onOpenNew(imageUrl) }
+                SheetAction("Descargar imagen") { onDownload(imageUrl) }
+                SheetAction("Copiar dirección de la imagen") { onCopy(imageUrl) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetAction(text: String, color: Color = K.Text, onClick: () -> Unit) {
+    Text(
+        text, color = color, fontSize = 15.sp,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 13.dp),
+    )
+}

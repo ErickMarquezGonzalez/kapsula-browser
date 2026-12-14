@@ -1,0 +1,173 @@
+package dev.nerdx.kapsula.data.repo
+
+import dev.nerdx.kapsula.data.db.BookmarkDao
+import dev.nerdx.kapsula.data.db.BookmarkEntity
+import dev.nerdx.kapsula.data.db.ContainerDao
+import dev.nerdx.kapsula.data.db.ContainerEntity
+import dev.nerdx.kapsula.data.db.DomainRuleDao
+import dev.nerdx.kapsula.data.db.DomainRuleEntity
+import dev.nerdx.kapsula.data.db.DownloadDao
+import dev.nerdx.kapsula.data.db.DownloadEntity
+import dev.nerdx.kapsula.data.db.HistoryDao
+import dev.nerdx.kapsula.data.db.HistoryEntity
+import dev.nerdx.kapsula.data.db.TabDao
+import dev.nerdx.kapsula.data.db.TabEntity
+import dev.nerdx.kapsula.util.UrlUtils
+import dev.nerdx.kapsula.web.DomainRuleMatcher
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+class ContainerRepository(
+    private val dao: ContainerDao,
+    private val ruleDao: DomainRuleDao,
+    private val historyDao: HistoryDao,
+) {
+    val containers: Flow<List<ContainerEntity>> = dao.observeAll()
+
+    suspend fun getAll(): List<ContainerEntity> = dao.getAll()
+    suspend fun get(id: String): ContainerEntity? = dao.get(id)
+
+    suspend fun create(name: String, color: Long, icon: String): ContainerEntity {
+        val entity = ContainerEntity(
+            id = UUID.randomUUID().toString().replace("-", "").take(16),
+            name = name.trim().ifEmpty { "Contenedor" },
+            color = color,
+            icon = icon,
+            sortOrder = dao.nextSortOrder(),
+        )
+        dao.insert(entity)
+        return entity
+    }
+
+    suspend fun update(id: String, name: String, color: Long, icon: String) {
+        val current = dao.get(id) ?: return
+        dao.update(current.copy(name = name.trim().ifEmpty { current.name }, color = color, icon = icon))
+    }
+
+    /** Borra el contenedor y sus reglas. El historial se conserva pero queda "sin contenedor". */
+    suspend fun delete(id: String) {
+        ruleDao.deleteByContainer(id)
+        historyDao.clearContainer(id)
+        dao.delete(id)
+    }
+
+    /** Crea los contenedores de ejemplo la primera vez. */
+    suspend fun seedDefaultsIfEmpty() {
+        if (dao.getAll().isNotEmpty()) return
+        create("Personal", 0xFF00E5FF, "fingerprint")
+        create("Trabajo", 0xFFFFB000, "work")
+        create("Banca", 0xFF39FF14, "money")
+        create("Compras", 0xFFFF2BD6, "cart")
+    }
+}
+
+class RuleRepository(private val dao: DomainRuleDao) {
+    val rules: Flow<List<DomainRuleEntity>> = dao.observeAll()
+
+    /** Asigna un dominio a un contenedor. Devuelve el dominio normalizado o null si no es válido. */
+    suspend fun setRule(domainOrUrl: String, containerId: String, includeSubdomains: Boolean = true): String? {
+        val domain = UrlUtils.normalizeDomain(domainOrUrl)
+        if (!DomainRuleMatcher.isValidDomain(domain)) return null
+        val existing = dao.getByDomain(domain)
+        dao.upsert(
+            DomainRuleEntity(
+                id = existing?.id ?: 0,
+                domain = domain,
+                containerId = containerId,
+                includeSubdomains = includeSubdomains,
+            )
+        )
+        return domain
+    }
+
+    suspend fun remove(id: Long) = dao.delete(id)
+    suspend fun removeDomain(domainOrUrl: String) = dao.deleteByDomain(UrlUtils.normalizeDomain(domainOrUrl))
+
+    /** Contenedor asignado para la URL, o null si ninguna regla aplica. */
+    suspend fun containerFor(url: String): String? {
+        val host = UrlUtils.host(url) ?: return null
+        return DomainRuleMatcher.match(host, dao.getAll())?.containerId
+    }
+
+    suspend fun ruleFor(url: String): DomainRuleEntity? {
+        val host = UrlUtils.host(url) ?: return null
+        return DomainRuleMatcher.match(host, dao.getAll())
+    }
+}
+
+class BookmarkRepository(private val dao: BookmarkDao) {
+    val bookmarks: Flow<List<BookmarkEntity>> = dao.observeAll()
+
+    fun isBookmarked(url: String): Flow<Boolean> = dao.observeIsBookmarked(url)
+
+    /** Agrega o quita el favorito. Devuelve true si quedó guardado. */
+    suspend fun toggle(url: String, title: String): Boolean {
+        if (url.isBlank()) return false
+        val existing = dao.getByUrl(url)
+        return if (existing != null) {
+            dao.delete(existing.id); false
+        } else {
+            dao.insert(BookmarkEntity(url = url, title = title.ifBlank { UrlUtils.displayHost(url) })); true
+        }
+    }
+
+    suspend fun rename(bookmark: BookmarkEntity, title: String, url: String) =
+        dao.update(bookmark.copy(title = title, url = url))
+
+    suspend fun delete(id: Long) = dao.delete(id)
+    suspend fun search(q: String, limit: Int = 5) = dao.search(q, limit)
+}
+
+class HistoryRepository(
+    private val dao: HistoryDao,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    fun recent(limit: Int = 500): Flow<List<HistoryEntity>> = dao.observeRecent(limit)
+
+    /**
+     * Registra una visita. Si la última entrada es la misma URL en el mismo contenedor
+     * (recarga o redirección repetida) dentro de [DEDUPE_MS], solo actualiza la hora y el título.
+     */
+    suspend fun record(url: String, title: String, containerId: String?) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        val now = clock()
+        val last = dao.latest()
+        if (last != null && last.url == url && last.containerId == containerId && now - last.visitedAt < DEDUPE_MS) {
+            dao.update(last.copy(title = title.ifBlank { last.title }, visitedAt = now))
+        } else {
+            dao.insert(HistoryEntity(url = url, title = title, containerId = containerId, visitedAt = now))
+        }
+    }
+
+    suspend fun updateTitle(url: String, title: String) {
+        if (title.isNotBlank()) dao.updateLatestTitle(url, title)
+    }
+
+    suspend fun search(q: String, limit: Int = 8) = dao.search(q, limit)
+    suspend fun delete(id: Long) = dao.delete(id)
+    suspend fun clear() = dao.clear()
+    suspend fun clearContainer(containerId: String?) = dao.clearContainer(containerId)
+
+    companion object {
+        const val DEDUPE_MS = 30 * 60 * 1000L
+    }
+}
+
+class DownloadRepository(private val dao: DownloadDao) {
+    val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
+    suspend fun add(entity: DownloadEntity) = dao.insert(entity)
+    suspend fun delete(id: Long) = dao.delete(id)
+    suspend fun clear() = dao.clear()
+}
+
+data class SavedTab(val id: String, val url: String, val title: String, val containerId: String?, val selected: Boolean)
+
+class TabRepository(private val dao: TabDao) {
+    suspend fun load(): List<SavedTab> = dao.getAll().map {
+        SavedTab(it.id, it.url, it.title, it.containerId, it.selected)
+    }
+
+    suspend fun save(tabs: List<SavedTab>) {
+        dao.replaceAll(tabs.mapIndexed { i, t -> TabEntity(t.id, t.url, t.title, t.containerId, i, t.selected) })
+    }
+}

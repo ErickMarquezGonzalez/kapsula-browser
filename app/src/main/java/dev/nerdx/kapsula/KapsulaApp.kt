@@ -1,5 +1,22 @@
 package dev.nerdx.kapsula
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 
-class KapsulaApp : Application()
+class KapsulaApp : Application() {
+    lateinit var graph: AppGraph
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        graph = AppGraph(this)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && ::graph.isInitialized) {
+            graph.tabs.trimMemory()
+        }
+    }
+}

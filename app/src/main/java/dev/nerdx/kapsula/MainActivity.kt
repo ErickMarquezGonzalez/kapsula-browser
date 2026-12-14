@@ -1,58 +1,121 @@
 package dev.nerdx.kapsula
 
-import android.annotation.SuppressLint
-import android.graphics.Bitmap
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.nerdx.kapsula.ui.BrowserViewModel
+import dev.nerdx.kapsula.ui.KapsulaRoot
 import dev.nerdx.kapsula.ui.theme.KapsulaTheme
-import dev.nerdx.kapsula.util.UrlUtils
+import dev.nerdx.kapsula.web.BrowserEvent
+import dev.nerdx.kapsula.web.FileChooserRequest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    @SuppressLint("SetJavaScriptEnabled")
+    private val graph get() = (application as KapsulaApp).graph
+
+    private val vm: BrowserViewModel by viewModels {
+        viewModelFactory { initializer { BrowserViewModel(graph) } }
+    }
+
+    private var pendingChooser: FileChooserRequest? = null
+
+    private val fileLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val req = pendingChooser ?: return@registerForActivityResult
+        pendingChooser = null
+        req.callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val webView = WebView(this).apply { settings.javaScriptEnabled = true; settings.domStorageEnabled = true }
+        graph.tabs.attach(this)
+        if (savedInstanceState == null) vm.handleIntent(intent)
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { graph.tabs.events.collect { handleEvent(it) } }
+                launch { snapshotFlow { vm.toastMessage }.filterNotNull().collect { toast(it); vm.toastMessage = null } }
+                launch { snapshotFlow { graph.tabs.fileChooser }.filterNotNull().collect { launchChooser(it) } }
+            }
+        }
+
         setContent {
             KapsulaTheme {
-                var address by remember { mutableStateOf("") }
-                var progress by remember { mutableFloatStateOf(0f) }
-                LaunchedEffect(Unit) {
-                    webView.webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { address = url }
+                KapsulaRoot(vm)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        vm.handleIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        graph.tabs.attach(this)
+        graph.tabs.onForeground()
+    }
+
+    override fun onStop() {
+        graph.tabs.onBackground()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        graph.tabs.detach(this)
+        super.onDestroy()
+    }
+
+    private fun launchChooser(req: FileChooserRequest) {
+        graph.tabs.fileChooser = null
+        pendingChooser = req
+        try {
+            fileLauncher.launch(req.params.createIntent())
+        } catch (e: ActivityNotFoundException) {
+            pendingChooser = null
+            req.callback.onReceiveValue(null)
+            toast("No hay una app para elegir archivos")
+        }
+    }
+
+    private fun handleEvent(event: BrowserEvent) {
+        when (event) {
+            is BrowserEvent.Toast -> toast(event.message)
+            is BrowserEvent.External -> {
+                try {
+                    startActivity(event.intent)
+                } catch (e: ActivityNotFoundException) {
+                    val fallback = event.fallbackUrl
+                    val tab = graph.tabs.tabs.firstOrNull { it.id == event.tabId }
+                    if (fallback != null && tab != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
+                        graph.tabs.load(tab, fallback)
+                    } else {
+                        toast("No hay ninguna app para abrir este enlace")
                     }
-                    webView.webChromeClient = object : android.webkit.WebChromeClient() {
-                        override fun onProgressChanged(view: WebView, newProgress: Int) { progress = newProgress / 100f }
-                    }
-                }
-                BackHandler(enabled = true) { if (webView.canGoBack()) webView.goBack() else finish() }
-                Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                    OutlinedTextField(
-                        value = address, onValueChange = { address = it }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(8.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = {
-                            webView.loadUrl(UrlUtils.toUrl(address, "https://duckduckgo.com/?q=%s"))
-                        }),
-                    )
-                    if (progress in 0.01f..0.99f) LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth())
-                    AndroidView(factory = { webView }, modifier = Modifier.weight(1f))
+                } catch (e: SecurityException) {
+                    toast("No se pudo abrir el enlace")
                 }
             }
         }
     }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }
