@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+# Firma: nunca subir el keystore ni sus credenciales
+*.jks
+*.keystore
+keystore.properties
+/keystore/
+/dist/

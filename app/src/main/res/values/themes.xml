@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Kapsula" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kapsula_bg</item>
+        <item name="android:statusBarColor">@color/kapsula_bg</item>
+        <item name="android:navigationBarColor">@color/kapsula_bg</item>
+        <item name="android:colorAccent">@color/kapsula_neon</item>
+    </style>
+</resources>
