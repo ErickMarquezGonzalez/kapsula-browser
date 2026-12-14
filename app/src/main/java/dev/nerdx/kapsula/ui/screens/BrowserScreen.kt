@@ -410,6 +410,23 @@ fun BrowserScreen(vm: BrowserViewModel) {
         )
     }
 
+    tm.appLinkPrompt?.let { p ->
+        AppLinkSheet(
+            prompt = p,
+            onApp = { pkg ->
+                tm.appLinkPrompt = null
+                if (!tm.appLinks.openInApp(context, p.url, pkg)) vm.toast("No se pudo abrir la app")
+            },
+            onKopia = {
+                tm.appLinkPrompt = null
+                val pkg = p.apps.singleOrNull()?.packageName
+                if (!tm.appLinks.openInKopia(context, p.url, pkg)) vm.toast("No se pudo abrir Kopia (requiere la versión 0.4.2 o posterior)")
+            },
+            onBrowser = { never -> tm.continueAppLinkInBrowser(p, never) },
+            onDismiss = { tm.appLinkPrompt = null },
+        )
+    }
+
     tm.linkMenu?.let { req ->
         val source = tm.tabs.firstOrNull { it.id == req.tabId }
         LinkMenuSheet(
@@ -429,6 +446,11 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
             },
             onDownload = { url -> tm.linkMenu = null; source?.let { tm.download(it, url) } },
+            kopiaInstalled = remember(req) { tm.appLinks.kopiaInstalled() },
+            onOpenInKopia = { url ->
+                tm.linkMenu = null
+                if (!tm.appLinks.openInKopia(context, url, null)) vm.toast("No se pudo abrir Kopia (requiere la versión 0.4.2 o posterior)")
+            },
         )
     }
 }
@@ -1006,6 +1028,8 @@ private fun LinkMenuSheet(
     onCopy: (String) -> Unit,
     onShare: (String) -> Unit,
     onDownload: (String) -> Unit,
+    kopiaInstalled: Boolean,
+    onOpenInKopia: (String) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = K.Surface) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
@@ -1017,6 +1041,7 @@ private fun LinkMenuSheet(
                 SheetAction("Abrir en pestaña nueva") { onOpenNew(linkUrl) }
                 SheetAction("Abrir en segundo plano") { onOpenBackground(linkUrl) }
                 if (containersSupported) SheetAction("Abrir en otro contenedor…", K.Cyan) { onOpenInContainer(linkUrl) }
+                if (kopiaInstalled && linkUrl.startsWith("http")) SheetAction("Abrir en copia de Kopia", K.Magenta) { onOpenInKopia(linkUrl) }
                 SheetAction("Copiar enlace") { onCopy(linkUrl) }
                 SheetAction("Compartir enlace") { onShare(linkUrl) }
                 SheetAction("Descargar enlace") { onDownload(linkUrl) }
@@ -1026,6 +1051,43 @@ private fun LinkMenuSheet(
                 SheetAction("Abrir imagen en pestaña nueva") { onOpenNew(imageUrl) }
                 SheetAction("Descargar imagen") { onDownload(imageUrl) }
                 SheetAction("Copiar dirección de la imagen") { onCopy(imageUrl) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppLinkSheet(
+    prompt: dev.nerdx.kapsula.web.AppLinkPrompt,
+    onApp: (String) -> Unit,
+    onKopia: () -> Unit,
+    onBrowser: (neverAsk: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var never by remember { mutableStateOf(false) }
+    val site = UrlUtils.host(prompt.url)?.let { UrlUtils.baseDomain(it) } ?: ""
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = K.Surface) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            Text("Este enlace se puede abrir en una app", color = K.Neon, fontFamily = Mono, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 20.dp))
+            Text(
+                prompt.url, color = K.TextDim, fontFamily = Mono, fontSize = 12.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            prompt.apps.forEach { app -> SheetAction("Abrir en ${app.label}") { onApp(app.packageName) } }
+            if (prompt.kopia) {
+                val label = prompt.apps.singleOrNull()?.let { "Abrir en una copia de ${it.label} (Kopia)" } ?: "Abrir en una copia de Kopia"
+                SheetAction(label, K.Magenta) { onKopia() }
+            }
+            SheetAction("Seguir en Kapsula", K.Cyan) { onBrowser(never) }
+            if (site.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { never = !never }.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = never, onCheckedChange = { never = it })
+                    Text("Abrir siempre $site en Kapsula sin preguntar", color = K.TextDim, fontSize = 13.sp)
+                }
             }
         }
     }
