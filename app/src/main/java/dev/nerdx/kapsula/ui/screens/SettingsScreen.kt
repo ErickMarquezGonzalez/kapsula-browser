@@ -50,6 +50,12 @@ import kotlinx.coroutines.launch
 /** Secciones que agregan fases posteriores (bloqueador). */
 @Composable
 fun SettingsExtraSections(vm: BrowserViewModel) {
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    SectionLabel("bloqueador")
+    SwitchRow("Bloquear anuncios y rastreadores", "Listas EasyList y EasyPrivacy incluidas en la app.", s.adBlockEnabled) {
+        scope.launch { vm.graph.settings.setAdBlock(it) }
+    }
 }
 
 @Composable

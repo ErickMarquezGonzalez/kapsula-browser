@@ -1,6 +1,7 @@
 package dev.nerdx.kapsula
 
 import android.app.Application
+import dev.nerdx.kapsula.adblock.AdBlocker
 import dev.nerdx.kapsula.data.SettingsStore
 import dev.nerdx.kapsula.data.db.KapsulaDatabase
 import dev.nerdx.kapsula.data.repo.BookmarkRepository
@@ -30,4 +31,5 @@ class AppGraph(val app: Application) {
     val profiles = ProfileManager()
     val downloads = DownloadHelper(app, downloadsRepo, scope)
     val tabs = TabManager(app, scope, profiles, settings, history, rules, tabsRepo, downloads)
+    val adBlocker = AdBlocker(app, settings, scope).also { tabs.requestFilter = it }
 }
