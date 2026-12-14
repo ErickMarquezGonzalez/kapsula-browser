@@ -48,6 +48,7 @@ private fun SecondaryScreen(vm: BrowserViewModel) {
     when (vm.screen) {
         Screen.Browser -> Unit
         Screen.Containers -> dev.nerdx.kapsula.ui.screens.ContainersScreen(vm, back)
+        Screen.Rules -> dev.nerdx.kapsula.ui.screens.RulesScreen(vm, back)
         else -> dev.nerdx.kapsula.ui.components.KTopBar(vm.screen.name, back)
     }
 }
