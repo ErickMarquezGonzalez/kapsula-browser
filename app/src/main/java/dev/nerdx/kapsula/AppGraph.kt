@@ -1,0 +1,33 @@
+package dev.nerdx.kapsula
+
+import android.app.Application
+import dev.nerdx.kapsula.data.SettingsStore
+import dev.nerdx.kapsula.data.db.KapsulaDatabase
+import dev.nerdx.kapsula.data.repo.BookmarkRepository
+import dev.nerdx.kapsula.data.repo.ContainerRepository
+import dev.nerdx.kapsula.data.repo.DownloadRepository
+import dev.nerdx.kapsula.data.repo.HistoryRepository
+import dev.nerdx.kapsula.data.repo.RuleRepository
+import dev.nerdx.kapsula.data.repo.TabRepository
+import dev.nerdx.kapsula.web.DownloadHelper
+import dev.nerdx.kapsula.web.ProfileManager
+import dev.nerdx.kapsula.web.TabManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/** Inyección de dependencias manual: un único grafo por proceso. */
+class AppGraph(val app: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val db = KapsulaDatabase.build(app)
+    val settings = SettingsStore(app)
+    val containers = ContainerRepository(db.containers(), db.rules(), db.history())
+    val rules = RuleRepository(db.rules())
+    val bookmarks = BookmarkRepository(db.bookmarks())
+    val history = HistoryRepository(db.history())
+    val downloadsRepo = DownloadRepository(db.downloads())
+    val tabsRepo = TabRepository(db.tabs())
+    val profiles = ProfileManager()
+    val downloads = DownloadHelper(app, downloadsRepo, scope)
+    val tabs = TabManager(app, scope, profiles, settings, history, rules, tabsRepo, downloads)
+}

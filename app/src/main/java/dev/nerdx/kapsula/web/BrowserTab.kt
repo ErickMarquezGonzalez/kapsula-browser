@@ -1,0 +1,42 @@
+package dev.nerdx.kapsula.web
+
+import android.os.Bundle
+import android.webkit.WebView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** Estado observable de una pestaña. Su WebView puede no existir (pestaña suspendida). */
+class BrowserTab(
+    val id: String,
+    containerId: String?,
+    val isPrivate: Boolean,
+    url: String = "",
+    title: String = "",
+) {
+    /** null = "Sin contenedor". Ignorado en pestañas privadas. */
+    var containerId by mutableStateOf(containerId)
+    var url by mutableStateOf(url)
+    var title by mutableStateOf(title)
+    var progress by mutableIntStateOf(100)
+    var loading by mutableStateOf(false)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var blockedCount by mutableIntStateOf(0)
+    var webView by mutableStateOf<WebView?>(null)
+
+    /** Estado guardado al suspender el WebView para recrearlo al volver a la pestaña. */
+    var savedState: Bundle? = null
+    var lastActive: Long = 0L
+
+    /** Host de la página principal; se lee desde el hilo de red del bloqueador. */
+    @Volatile var pageHost: String? = null
+    @Volatile var pageUrl: String? = null
+
+    /** Nombre del perfil de WebView que usa esta pestaña. */
+    var profileName: String = ""
+
+    val isBlank: Boolean get() = url.isBlank()
+    val isSuspended: Boolean get() = webView == null && !isBlank
+}
