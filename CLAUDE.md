@@ -80,3 +80,17 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Navegaciones de la pestaña principal a sitios bloqueados por `$document` se cancelan con aviso.
 - Se añadió la lista "uBlock filters – Badware risks" (sitios de descargas falsas/estafas).
 - `ksp.incremental=false`: la caché incremental de KSP se corrompía con AGP 9 al cambiar muchos archivos.
+
+## Barra de direcciones y herramientas de desarrollador (v1.3)
+- La barra no permitía seleccionar/copiar: el campo real se movía de lugar en el árbol al enfocarse (se recreaba).
+  Ahora siempre está en el mismo sitio (invisible sin foco, con el host encima) y al enfocar aparece una fila
+  Copiar / Compartir / Editar / Pegar e ir.
+- Menú ⋮ → "Herramientas de desarrollador": panel acoplado bajo la página (Red, Consola, Fuente, Almacén, Info).
+  Solo graba mientras está abierto (`DevLog.recording`), máx. 1500 peticiones / 1000 mensajes por pestaña; se vacía en
+  cada navegación principal salvo "Conservar". WebView no expone respuestas correctas: solo se ve el código HTTP de
+  errores (`onReceivedHttpError`), el resto aparece como "ok". Tipo de recurso aproximado (Accept + extensión).
+- Consola: `eval` envuelto para formatear resultados y errores; si la CSP prohíbe eval se ejecuta tal cual con
+  `evaluateJavascript`. "Fuente" muestra el DOM actual, no el HTML original descargado.
+- Inspector de elementos: Eruda 3.4.3 (MIT) incluido en `assets/devtools` (sin red), inyectado anulando
+  define/module/exports para que las páginas con AMD no lo capturen.
+- Ajustes → "Depuración remota" (`WebView.setWebContentsDebuggingEnabled`, apagado por defecto) para chrome://inspect.

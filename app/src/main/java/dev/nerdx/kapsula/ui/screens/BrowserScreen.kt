@@ -76,6 +76,12 @@ import androidx.compose.material.icons.automirrored.filled.Rule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.runtime.DisposableEffect
+import dev.nerdx.kapsula.ui.components.DevToolsPanel
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -99,6 +105,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -169,6 +176,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
     var picker by remember { mutableStateOf<Picker?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var showOverview by remember { mutableStateOf(false) }
+    var devTools by remember { mutableStateOf(false) }
     val suggestions = remember { mutableStateListOf<Suggestion>() }
 
     val look = ContainerVisuals.look(tab?.containerId, tab?.isPrivate == true, containerMap)
@@ -235,6 +243,26 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     Box(Modifier.fillMaxWidth(tab.progress / 100f).height(2.dp).background(look.color))
                 }
             }
+            if (addressFocused && tab != null && tab.url.startsWith("http")) {
+                AddressActions(
+                    url = tab.url,
+                    onCopy = {
+                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("url", tab.url))) }
+                        vm.toast("Dirección copiada")
+                    },
+                    onShare = {
+                        focusManager.clearFocus()
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), null))
+                    },
+                    onEdit = { address.edit { selection = TextRange(length) } },
+                    onPasteGo = {
+                        scope.launch {
+                            val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                            if (text.isNullOrEmpty()) vm.toast("El portapapeles está vacío") else submit(text)
+                        }
+                    },
+                )
+            }
             if (tab != null && tab.findQuery != null) FindBar(vm, tab)
             // ------------------------------------------------ contenido
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -247,6 +275,18 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 if (addressFocused) {
                     SuggestionPanel(address.text.toString(), suggestions, onPick = { submit(it) })
                 }
+            }
+            if (devTools && tab != null && !addressFocused) {
+                DisposableEffect(tab.id) {
+                    tm.setDevRecording(tab, true)
+                    onDispose { tm.setDevRecording(tab, false) }
+                }
+                DevToolsPanel(
+                    tm = tm, tab = tab,
+                    containerLabel = if (tab.isPrivate) "Privada" else containerMap[tab.containerId]?.name ?: "Sin contenedor",
+                    onOpenUrl = { tm.openTab(it, tab.containerId, private = tab.isPrivate, applyRules = false, after = tab) },
+                    onClose = { devTools = false },
+                )
             }
             tm.blockedPopup?.let { bp -> BlockedPopupBar(vm, bp) }
             if (!addressFocused) {
@@ -273,6 +313,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                             onNewTabIn = { picker = Picker.NewTab },
                             onReopen = { picker = Picker.Reopen },
                             onAssign = { picker = Picker.AssignRule },
+                            onDevTools = { devTools = !devTools },
                         )
                     },
                 )
@@ -540,8 +581,11 @@ private fun AddressField(
             onKeyboardAction = { onSubmit() },
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { onFocus(it.isFocused) },
             decorator = { inner ->
-                if (!focused) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                // El campo real siempre ocupa el mismo lugar (no se recrea al enfocar), así la
+                // selección, los controladores y el menú de copiar/pegar funcionan con normalidad.
+                Box(contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.fillMaxWidth().alpha(if (focused) 1f else 0f)) { inner() }
+                    if (!focused) Row(verticalAlignment = Alignment.CenterVertically) {
                         val url = tab?.url.orEmpty()
                         if (url.startsWith("https://")) {
                             Icon(Icons.Filled.Lock, "Segura", tint = K.Neon, modifier = Modifier.size(14.dp))
@@ -556,10 +600,22 @@ private fun AddressField(
                             fontFamily = Mono, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Box(Modifier.size(0.dp)) { inner() }
-                } else inner()
+                }
             },
         )
+    }
+}
+
+@Composable
+private fun AddressActions(url: String, onCopy: () -> Unit, onShare: () -> Unit, onEdit: () -> Unit, onPasteGo: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(K.Surface).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Text(url, color = K.TextDim, fontFamily = Mono, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Copiar", color = K.Text, fontSize = 13.sp) }
+            TextButton(onClick = onShare) { Icon(Icons.Filled.Share, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Compartir", color = K.Text, fontSize = 13.sp) }
+            TextButton(onClick = onEdit) { Icon(Icons.Filled.Edit, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Editar", color = K.Text, fontSize = 13.sp) }
+            TextButton(onClick = onPasteGo) { Icon(Icons.Filled.ContentPaste, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Pegar e ir", color = K.Text, fontSize = 13.sp) }
+        }
     }
 }
 
@@ -722,6 +778,7 @@ private fun BrowserMenu(
     onNewTabIn: () -> Unit,
     onReopen: () -> Unit,
     onAssign: () -> Unit,
+    onDevTools: () -> Unit,
 ) {
     val context = LocalContext.current
     val tm = vm.tabs
@@ -749,6 +806,7 @@ private fun BrowserMenu(
                 onDismiss()
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), null))
             }
+            MenuItem("Herramientas de desarrollador", Icons.Filled.Code) { onDismiss(); onDevTools() }
             if (tm.containersSupported) {
                 MenuItem("Reabrir en otro contenedor", Icons.Filled.SwapHoriz) { onDismiss(); onReopen() }
                 MenuItem("Abrir siempre este sitio en…", Icons.AutoMirrored.Filled.Rule) { onDismiss(); onAssign() }

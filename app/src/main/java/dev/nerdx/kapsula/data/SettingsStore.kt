@@ -34,6 +34,7 @@ data class Settings(
     val filterUpdateWifiOnly: Boolean = true,
     val lastFilterUpdate: Long = 0,
     val blockPopups: Boolean = true,
+    val remoteDebugging: Boolean = false,
     val popupAllowedSites: Set<String> = emptySet(),
 ) {
     val searchTemplate: String
@@ -57,6 +58,7 @@ class SettingsStore(private val context: Context) {
         val wifiOnly = booleanPreferencesKey("filter_update_wifi_only")
         val lastFilterUpdate = longPreferencesKey("last_filter_update")
         val blockPopups = booleanPreferencesKey("block_popups")
+        val remoteDebug = booleanPreferencesKey("remote_debugging")
         val popupAllowed = stringSetPreferencesKey("popup_allowed_sites")
     }
 
@@ -75,6 +77,7 @@ class SettingsStore(private val context: Context) {
         filterUpdateWifiOnly = this[Keys.wifiOnly] ?: true,
         lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
         blockPopups = this[Keys.blockPopups] ?: true,
+        remoteDebugging = this[Keys.remoteDebug] ?: false,
         popupAllowedSites = this[Keys.popupAllowed] ?: emptySet(),
     )
 
@@ -86,6 +89,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setBlockThirdPartyCookies(enabled: Boolean) = context.dataStore.edit { it[Keys.thirdParty] = enabled }
     suspend fun setFilterUpdateWifiOnly(enabled: Boolean) = context.dataStore.edit { it[Keys.wifiOnly] = enabled }
     suspend fun setLastFilterUpdate(time: Long) = context.dataStore.edit { it[Keys.lastFilterUpdate] = time }
+    suspend fun setRemoteDebugging(enabled: Boolean) = context.dataStore.edit { it[Keys.remoteDebug] = enabled }
     suspend fun setBlockPopups(enabled: Boolean) = context.dataStore.edit { it[Keys.blockPopups] = enabled }
     suspend fun setPopupAllowed(site: String, allowed: Boolean) = context.dataStore.edit {
         val cur = it[Keys.popupAllowed] ?: emptySet()

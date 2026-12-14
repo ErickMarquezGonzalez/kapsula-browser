@@ -22,8 +22,8 @@ android {
         applicationId = "dev.nerdx.kapsula"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         ndk {
             // Las ABIs para las que se compila el motor nativo adblock-rust.
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

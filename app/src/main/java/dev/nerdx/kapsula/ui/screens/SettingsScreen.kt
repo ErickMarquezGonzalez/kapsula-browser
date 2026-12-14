@@ -135,6 +135,17 @@ fun SettingsScreen(vm: BrowserViewModel, onBack: () -> Unit) {
                 scope.launch { store.setRestoreTabs(it) }
             }
 
+            SectionLabel("desarrollo")
+            SwitchRow(
+                "Depuración remota",
+                "Permite inspeccionar las pestañas desde Chrome DevTools en una computadora (chrome://inspect, por USB). Desactívalo cuando no lo uses.",
+                s.remoteDebugging,
+            ) { scope.launch { store.setRemoteDebugging(it) } }
+            Text(
+                "Las herramientas del teléfono (red, consola, fuente, almacenamiento e inspector) están en el menú ⋮ → Herramientas de desarrollador.",
+                color = K.TextDim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+
             SectionLabel("acerca de")
             Text(
                 "Kapsula ${BuildConfigInfo.versionName(context)}\nWebView: ${BuildConfigInfo.webViewVersion(context)}\n" +

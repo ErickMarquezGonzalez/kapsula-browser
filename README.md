@@ -49,6 +49,7 @@ keyPassword=...
 y ejecuta `./gradlew assembleRelease`. El APK queda en `app/build/outputs/apk/release/`.
 
 ## Créditos
+- Eruda (MIT) — inspector de elementos de las herramientas de desarrollador.
 - Motor: [adblock-rust](https://github.com/brave/adblock-rust) de Brave Software (MPL 2.0).
 - EasyList y EasyPrivacy (© The EasyList authors, GPLv3 / CC BY-SA 3.0).
 - uBlock filters y uBlock filters – Privacy (© Raymond Hill y colaboradores, GPLv3).
