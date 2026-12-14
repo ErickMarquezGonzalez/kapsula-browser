@@ -19,6 +19,8 @@ import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.ConsoleMessage
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -80,6 +82,8 @@ interface RequestFilter {
  * Activity; los WebViews usan un MutableContextWrapper que apunta a la Activity mientras existe.
  * Todo se ejecuta en el hilo principal salvo [RequestFilter.intercept].
  */
+private const val EVAL_BLOCKED = "__kapsula_eval_blocked__"
+
 class TabManager(
     private val app: Application,
     private val scope: CoroutineScope,
@@ -118,6 +122,8 @@ class TabManager(
         private set
 
     val containersSupported: Boolean get() = profiles.supported
+    private var remoteDebugApplied = false
+    private var erudaSource: String? = null
 
     init {
         scope.launch { rulesRepo.rules.collect { rules = it } }
@@ -125,6 +131,10 @@ class TabManager(
             settingsStore.settings.collect { s ->
                 val old = settings
                 settings = s
+                if (s.remoteDebugging != remoteDebugApplied) {
+                    remoteDebugApplied = s.remoteDebugging
+                    runCatching { WebView.setWebContentsDebuggingEnabled(s.remoteDebugging) }
+                }
                 if (old.javaScriptEnabled != s.javaScriptEnabled || old.blockThirdPartyCookies != s.blockThirdPartyCookies) {
                     tabs.forEach { t -> t.webView?.let { applySettings(it, t.profileName) } }
                 }
@@ -420,6 +430,76 @@ class TabManager(
         tab.findTotal = 0
     }
 
+    // ---------------------------------------------------------------- herramientas de desarrollador
+
+    fun setDevRecording(tab: BrowserTab, on: Boolean) { tab.dev.recording = on }
+
+    /** Ejecuta código en la página. Intenta con eval (mejor formato y errores); si la CSP lo prohíbe, lo envía tal cual. */
+    fun evalJs(tab: BrowserTab, code: String) {
+        val wv = tab.webView ?: return
+        tab.dev.addConsole(ConsoleLevel.INPUT, code)
+        val wrapped = "(function(){try{var r=(0,eval)(" + org.json.JSONObject.quote(code) + ");" +
+            "if(r===undefined)return 'undefined';if(typeof r==='function')return String(r);" +
+            "if(r instanceof Element)return r.outerHTML.slice(0,4000);" +
+            "if(typeof r==='object'&&r!==null){try{return JSON.stringify(r,null,2)}catch(e){return String(r)}}" +
+            "return typeof r==='string'?JSON.stringify(r):String(r)}catch(e){" +
+            "if(e instanceof EvalError)return '$EVAL_BLOCKED';return '\u26a0 '+(e&&e.stack?e.stack:e)}})()"
+        wv.evaluateJavascript(wrapped) { raw ->
+            val result = decodeJsString(raw)
+            if (result == EVAL_BLOCKED) {
+                wv.evaluateJavascript(code) { r2 -> tab.dev.addConsole(ConsoleLevel.RESULT, r2 ?: "undefined") }
+            } else {
+                tab.dev.addConsole(if (result.startsWith("\u26a0")) ConsoleLevel.ERROR else ConsoleLevel.RESULT, result)
+            }
+        }
+    }
+
+    /** HTML del DOM actual (no el original descargado). */
+    fun pageSource(tab: BrowserTab, onResult: (String) -> Unit) {
+        val wv = tab.webView ?: return onResult("")
+        val js = "(document.doctype?'<!DOCTYPE '+document.doctype.name+'>\\n':'')+document.documentElement.outerHTML"
+        wv.evaluateJavascript(js) { onResult(decodeJsString(it)) }
+    }
+
+    /** Cookies del perfil del contenedor para la URL actual + localStorage y sessionStorage. */
+    fun pageStorage(tab: BrowserTab, onResult: (cookies: List<Pair<String, String>>, local: List<Pair<String, String>>, session: List<Pair<String, String>>) -> Unit) {
+        val wv = tab.webView ?: return onResult(emptyList(), emptyList(), emptyList())
+        val url = tab.url
+        val cm = if (tab.profileName.isNotEmpty()) profiles.cookieManager(tab.profileName) else CookieManager.getInstance()
+        val cookies = runCatching { cm.getCookie(url) }.getOrNull().orEmpty()
+            .split(";").map { it.trim() }.filter { it.isNotEmpty() }
+            .map { c -> c.substringBefore('=') to c.substringAfter('=', "") }
+        val js = "(function(){function d(s){var o=[];try{for(var i=0;i<s.length;i++){var k=s.key(i);o.push([k,String(s.getItem(k)).slice(0,4000)])}}catch(e){}return o}" +
+            "var r={l:[],s:[]};try{r.l=d(localStorage)}catch(e){}try{r.s=d(sessionStorage)}catch(e){}return JSON.stringify(r)})()"
+        wv.evaluateJavascript(js) { raw ->
+            fun parse(a: org.json.JSONArray?): List<Pair<String, String>> =
+                if (a == null) emptyList() else (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.let { it.optString(0) to it.optString(1) } }
+            val o = runCatching { org.json.JSONObject(decodeJsString(raw)) }.getOrNull()
+            onResult(cookies, parse(o?.optJSONArray("l")), parse(o?.optJSONArray("s")))
+        }
+    }
+
+    /** Inyecta Eruda (incluido en la app, sin red) en la página: elementos, estilos, consola, recursos. */
+    fun openInspector(tab: BrowserTab) {
+        val wv = tab.webView ?: return
+        scope.launch {
+            val src = erudaSource ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { app.assets.open("devtools/eruda.js").bufferedReader().use { it.readText() } }.getOrNull()
+            }?.also { erudaSource = it }
+            if (src == null) { toast("No se pudo cargar el inspector"); return@launch }
+            // Se anulan define/module/exports para que la página (AMD/CommonJS) no capture el módulo.
+            val js = "(function(){if(!window.eruda){(function(define,module,exports){\n" + src +
+                "\n}).call(window,undefined,undefined,undefined)}" +
+                "if(window.eruda){if(!window.__kapsulaEruda){window.__kapsulaEruda=1;eruda.init({defaults:{theme:'Dark'}})}eruda.show()}})()"
+            wv.evaluateJavascript(js, null)
+        }
+    }
+
+    private fun decodeJsString(raw: String?): String {
+        if (raw == null || raw == "null") return ""
+        return runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull() ?: raw
+    }
+
     private fun applySettings(wv: WebView, profileName: String) {
         @Suppress("SetJavaScriptEnabled")
         wv.settings.javaScriptEnabled = settings.javaScriptEnabled
@@ -648,8 +728,17 @@ class TabManager(
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (request.isForMainFrame) return null
-            return requestFilter?.intercept(tab, request)
+            val response = if (request.isForMainFrame) null else requestFilter?.intercept(tab, request)
+            if (tab.dev.recording) tab.dev.logRequest(request, tab.pageHost, blocked = response != null)
+            return response
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+            tab.dev.markStatus(request.url.toString(), errorResponse.statusCode)
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            tab.dev.markStatus(request.url.toString(), 0, error.description?.toString() ?: "error ${error.errorCode}")
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -669,6 +758,12 @@ class TabManager(
         override fun onProgressChanged(view: WebView, newProgress: Int) {
             tab.progress = newProgress
             updateNav(tab, view)
+        }
+
+        override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+            if (!tab.dev.recording) return super.onConsoleMessage(consoleMessage)
+            tab.dev.logConsole(consoleMessage)
+            return true
         }
 
         override fun onReceivedTitle(view: WebView, title: String?) {

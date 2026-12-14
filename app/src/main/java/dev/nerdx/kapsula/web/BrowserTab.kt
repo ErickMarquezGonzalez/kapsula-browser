@@ -45,6 +45,9 @@ class BrowserTab(
     /** Ventana emergente aún sin decidir (no está en la barra hasta que se acepta). */
     var popup: PopupInfo? = null
 
+    /** Registro de red y consola para las herramientas de desarrollador. */
+    val dev = DevLog()
+
     /** Nombre del perfil de WebView que usa esta pestaña. */
     var profileName: String = ""
 

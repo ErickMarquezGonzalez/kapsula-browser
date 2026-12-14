@@ -195,22 +195,6 @@ class AdBlocker(
         return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
-    private fun requestType(r: WebResourceRequest): String {
-        val accept = r.requestHeaders["Accept"] ?: r.requestHeaders["accept"] ?: ""
-        val path = r.url.path?.lowercase() ?: ""
-        return when {
-            accept.startsWith("text/html") -> "sub_frame"
-            accept.startsWith("text/css") || path.endsWith(".css") -> "stylesheet"
-            accept.startsWith("image/") || IMG.any { path.endsWith(it) } -> "image"
-            path.endsWith(".js") || path.endsWith(".mjs") -> "script"
-            FONT.any { path.endsWith(it) } -> "font"
-            MEDIA.any { path.endsWith(it) } -> "media"
-            accept.contains("json") || accept.contains("xml") -> "xmlhttprequest"
-            accept == "*/*" -> "script"
-            else -> "other"
-        }
-    }
-
     // ------------------------------------------------------------------ cosmético
 
     private fun cosmeticActive(tab: BrowserTab): Boolean =
@@ -275,6 +259,23 @@ class AdBlocker(
     }
 
     companion object {
+        /** Tipo de recurso aproximado (WebView no lo expone): Accept + extensión. */
+        fun requestType(r: WebResourceRequest): String {
+            val accept = r.requestHeaders["Accept"] ?: r.requestHeaders["accept"] ?: ""
+            val path = r.url.path?.lowercase() ?: ""
+            return when {
+                accept.startsWith("text/html") -> "sub_frame"
+                accept.startsWith("text/css") || path.endsWith(".css") -> "stylesheet"
+                accept.startsWith("image/") || IMG.any { path.endsWith(it) } -> "image"
+                path.endsWith(".js") || path.endsWith(".mjs") -> "script"
+                FONT.any { path.endsWith(it) } -> "font"
+                MEDIA.any { path.endsWith(it) } -> "media"
+                accept.contains("json") || accept.contains("xml") -> "xmlhttprequest"
+                accept == "*/*" -> "script"
+                else -> "other"
+            }
+        }
+
         private const val TAG = "AdBlocker"
         private const val BRIDGE = "__kapsulaCosmetic"
         private val IMG = listOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".ico", ".bmp")
