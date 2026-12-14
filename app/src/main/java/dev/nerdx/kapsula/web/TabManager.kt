@@ -356,7 +356,9 @@ class TabManager(
             allowContentAccess = false
             setGeolocationEnabled(false)
             // Quita la marca "wv" para que los sitios no traten a Kapsula como WebView embebido.
-            userAgentString = userAgentString.replace("; wv)", ")").replace(Regex("Version/\\d+\\.\\d+ "), "")
+            val mobile = mobileUserAgent ?: userAgentString.replace("; wv)", ")").replace(Regex("Version/\\d+\\.\\d+ "), "")
+                .also { mobileUserAgent = it }
+            userAgentString = if (tab.desktopMode) desktopUserAgent(mobile) else mobile
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
             // Sin consultas a servicios de Google.
@@ -372,8 +374,39 @@ class TabManager(
             startDownload(tab, url, userAgent, contentDisposition, mimeType)
         }
         wv.setOnLongClickListener { onLongPress(tab, wv) }
+        wv.setFindListener { active, total, done ->
+            if (done) { tab.findCurrent = if (total == 0) 0 else active + 1; tab.findTotal = total }
+        }
         tab.webView = wv
         return wv
+    }
+
+    private var mobileUserAgent: String? = null
+
+    private fun desktopUserAgent(mobile: String): String =
+        mobile.replace(Regex("\\(Linux; Android [^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile", "")
+
+    fun setDesktopMode(tab: BrowserTab, enabled: Boolean) {
+        tab.desktopMode = enabled
+        val wv = tab.webView ?: return
+        val mobile = mobileUserAgent ?: return
+        wv.settings.userAgentString = if (enabled) desktopUserAgent(mobile) else mobile
+        wv.reload()
+    }
+
+    fun find(tab: BrowserTab, query: String) {
+        tab.findQuery = query
+        if (query.isEmpty()) { tab.webView?.clearMatches(); tab.findCurrent = 0; tab.findTotal = 0 }
+        else tab.webView?.findAllAsync(query)
+    }
+
+    fun findNext(tab: BrowserTab, forward: Boolean) { tab.webView?.findNext(forward) }
+
+    fun closeFind(tab: BrowserTab) {
+        tab.webView?.clearMatches()
+        tab.findQuery = null
+        tab.findCurrent = 0
+        tab.findTotal = 0
     }
 
     private fun applySettings(wv: WebView) {

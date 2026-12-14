@@ -24,6 +24,10 @@ class BrowserTab(
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
     var blockedCount by mutableIntStateOf(0)
+    var desktopMode by mutableStateOf(false)
+    var findQuery by mutableStateOf<String?>(null)
+    var findCurrent by mutableIntStateOf(0)
+    var findTotal by mutableIntStateOf(0)
     var webView by mutableStateOf<WebView?>(null)
 
     /** Estado guardado al suspender el WebView para recrearlo al volver a la pestaña. */
