@@ -64,3 +64,8 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
   dentro del contenedor (decisión: es lo coherente con la opción elegida).
 - En una pestaña privada, "limpiar el contenedor" cierra todas las privadas (su perfil temporal se borra).
 - La acción real corre detrás de la animación de fuego (a los ~700 ms) para no mostrar la página a medio borrar.
+
+## Entregas
+- v1.0 (versionCode 1): fases 1–7, bloqueador simple. v1.1 (versionCode 2): + adblock-rust, escudo por sitio y botón de
+  limpiar. Ambas firmadas con el mismo keystore (no versionado); la base de datos migra 1→2→3 al actualizar.
+- Los APK y el keystore se copian a `dist/` (ignorado por git).

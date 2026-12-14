@@ -122,7 +122,7 @@ class TabManager(
                 val old = settings
                 settings = s
                 if (old.javaScriptEnabled != s.javaScriptEnabled || old.blockThirdPartyCookies != s.blockThirdPartyCookies) {
-                    tabs.forEach { t -> t.webView?.let { applySettings(it) } }
+                    tabs.forEach { t -> t.webView?.let { applySettings(it, t.profileName) } }
                 }
             }
         }
@@ -371,7 +371,7 @@ class TabManager(
             WebSettingsCompat.setSafeBrowsingEnabled(wv.settings, false)
         }
         if (tab.isPrivate) wv.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-        applySettings(wv)
+        applySettings(wv, tab.profileName)
         wv.isFocusable = true
         wv.isFocusableInTouchMode = true
         wv.webViewClient = Client(tab)
@@ -416,10 +416,11 @@ class TabManager(
         tab.findTotal = 0
     }
 
-    private fun applySettings(wv: WebView) {
+    private fun applySettings(wv: WebView, profileName: String) {
         @Suppress("SetJavaScriptEnabled")
         wv.settings.javaScriptEnabled = settings.javaScriptEnabled
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !settings.blockThirdPartyCookies)
+        val cm = if (profileName.isNotEmpty()) profiles.cookieManager(profileName) else CookieManager.getInstance()
+        runCatching { cm.setAcceptThirdPartyCookies(wv, !settings.blockThirdPartyCookies) }
     }
 
     private fun suspendTab(tab: BrowserTab) {
