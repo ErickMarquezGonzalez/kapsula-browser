@@ -38,6 +38,10 @@ class BrowserTab(
     @Volatile var pageHost: String? = null
     @Volatile var pageUrl: String? = null
 
+    /** Datos cosméticos del bloqueador para la página actual. */
+    @Volatile var cosmeticExceptions: Array<String> = emptyArray()
+    @Volatile var genericHide: Boolean = false
+
     /** Nombre del perfil de WebView que usa esta pestaña. */
     var profileName: String = ""
 

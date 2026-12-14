@@ -13,7 +13,8 @@ Sin anuncios, sin rastreo y sin telemetría.
 - Reglas por dominio: "abrir siempre este sitio en el contenedor X".
 - Pestañas privadas con perfil temporal que se borra al cerrarlas.
 - Búsqueda (DuckDuckGo por defecto), favoritos, historial con el contenedor de cada visita, descargas.
-- Bloqueador de anuncios y rastreadores.
+- Bloqueador nivel Brave Shields con el motor **adblock-rust** (red + cosmético), listas EasyList, EasyPrivacy,
+  uBlock filters, uBlock Privacy, AdGuard Base y Peter Lowe's, actualizadas cada 7 días.
 - Restauración de pestañas con su contenedor y suspensión de pestañas ocultas.
 - Se puede elegir como navegador predeterminado.
 
@@ -21,7 +22,13 @@ Requiere Android 8.0+. Los contenedores necesitan un Android System WebView con 
 perfiles múltiples (versiones recientes); si no lo tiene, Kapsula funciona como navegador normal.
 
 ## Compilar
-Requisitos: JDK 17+ (probado con 21) y Android SDK con `platforms;android-37.2` y `build-tools;37.0.0`.
+Requisitos: JDK 17+ (probado con 21), Android SDK con `platforms;android-37.2`, `build-tools;37.0.0` y
+`ndk;29.0.14206865`, y Rust con los targets de Android y `cargo-ndk` (el motor nativo se compila solo en `preBuild`):
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk
+```
 
 ```bash
 echo "sdk.dir=/ruta/al/android-sdk" > local.properties
@@ -42,4 +49,8 @@ keyPassword=...
 y ejecuta `./gradlew assembleRelease`. El APK queda en `app/build/outputs/apk/release/`.
 
 ## Créditos
-Listas de filtros: EasyList y EasyPrivacy (© The EasyList authors, GPLv3 / CC BY-SA 3.0).
+- Motor: [adblock-rust](https://github.com/brave/adblock-rust) de Brave Software (MPL 2.0).
+- EasyList y EasyPrivacy (© The EasyList authors, GPLv3 / CC BY-SA 3.0).
+- uBlock filters y uBlock filters – Privacy (© Raymond Hill y colaboradores, GPLv3).
+- AdGuard Base (© AdGuard Software Ltd., GPLv3).
+- Peter Lowe's Ad and tracking server list (© Peter Lowe, condiciones en pgl.yoyo.org).

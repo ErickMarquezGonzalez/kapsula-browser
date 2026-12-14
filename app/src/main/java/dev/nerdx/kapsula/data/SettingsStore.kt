@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,8 @@ data class Settings(
     val javaScriptEnabled: Boolean = true,
     val blockThirdPartyCookies: Boolean = true,
     val multiProfileWarningShown: Boolean = false,
+    val filterUpdateWifiOnly: Boolean = true,
+    val lastFilterUpdate: Long = 0,
 ) {
     val searchTemplate: String
         get() = if (searchEngine == SearchEngine.CUSTOM && customSearchTemplate.contains("%s"))
@@ -48,6 +51,8 @@ class SettingsStore(private val context: Context) {
         val thirdParty = booleanPreferencesKey("block_third_party_cookies")
         val mpWarn = booleanPreferencesKey("multi_profile_warning_shown")
         val seeded = booleanPreferencesKey("containers_seeded")
+        val wifiOnly = booleanPreferencesKey("filter_update_wifi_only")
+        val lastFilterUpdate = longPreferencesKey("last_filter_update")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -62,6 +67,8 @@ class SettingsStore(private val context: Context) {
         javaScriptEnabled = this[Keys.js] ?: true,
         blockThirdPartyCookies = this[Keys.thirdParty] ?: true,
         multiProfileWarningShown = this[Keys.mpWarn] ?: false,
+        filterUpdateWifiOnly = this[Keys.wifiOnly] ?: true,
+        lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
     )
 
     suspend fun setSearchEngine(engine: SearchEngine) = context.dataStore.edit { it[Keys.engine] = engine.name }
@@ -70,6 +77,8 @@ class SettingsStore(private val context: Context) {
     suspend fun setRestoreTabs(enabled: Boolean) = context.dataStore.edit { it[Keys.restore] = enabled }
     suspend fun setJavaScript(enabled: Boolean) = context.dataStore.edit { it[Keys.js] = enabled }
     suspend fun setBlockThirdPartyCookies(enabled: Boolean) = context.dataStore.edit { it[Keys.thirdParty] = enabled }
+    suspend fun setFilterUpdateWifiOnly(enabled: Boolean) = context.dataStore.edit { it[Keys.wifiOnly] = enabled }
+    suspend fun setLastFilterUpdate(time: Long) = context.dataStore.edit { it[Keys.lastFilterUpdate] = time }
     suspend fun setMultiProfileWarningShown() = context.dataStore.edit { it[Keys.mpWarn] = true }
 
     /** Devuelve true solo la primera vez (para crear contenedores de ejemplo). */

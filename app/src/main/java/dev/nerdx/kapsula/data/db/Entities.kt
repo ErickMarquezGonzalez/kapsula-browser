@@ -61,3 +61,22 @@ data class TabEntity(
     val position: Int,
     val selected: Boolean,
 )
+
+/** Listas de filtros del bloqueador (incluidas y propias). */
+@Entity(tableName = "filter_lists")
+data class FilterListEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val builtin: Boolean = false,
+    val homepage: String? = null,
+    val license: String? = null,
+    /** Última vez que cambió el contenido descargado (0 = solo la copia incluida). */
+    val lastUpdated: Long = 0,
+    val lastChecked: Long = 0,
+    val etag: String? = null,
+    val lastModified: String? = null,
+    val lastError: String? = null,
+    val sortOrder: Int = 0,
+)

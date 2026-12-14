@@ -28,3 +28,19 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Permisos web (cámara, micrófono, ubicación) se deniegan siempre: no hay UI de permisos por sitio.
 - Pruebas de repositorios con DAOs falsos en memoria (sin Robolectric) para mantener las pruebas rápidas.
 - No hay emulador con aceleración en el entorno de CI: la app se verificó compilando y con pruebas unitarias.
+
+## Bloqueador (cambio 1)
+- `native/kapsula-adblock`: crate Rust (adblock 0.13.7 sin `single-thread`, así el `Engine` es Send+Sync y se
+  consulta desde los hilos de red de WebView) + JNI manual (`jni` 0.21) en lugar de UniFFI: la superficie es de 7
+  funciones y evita generar bindings. Gradle ejecuta `cargo ndk` en `preBuild` (`buildRustAdblock`) y empaqueta las
+  `.so` desde `app/build/rustJniLibs`. ABIs: arm64-v8a, armeabi-v7a, x86_64 (alineadas a 16 KB en 64 bits).
+- El motor compilado se serializa en `filesDir/adblock/engine.dat` con una firma (versión de la app + listas activas
+  + tamaño/fecha de cada archivo); si coincide, se deserializa al iniciar (~15 ms en escritorio).
+- Tipo de recurso inferido del encabezado Accept y la extensión (WebView no lo expone); `*/*` se trata como script.
+- Cosmético: CSS específico del sitio inyectado en `onPageCommitVisible`; genérico vía script de inicio de documento
+  (`addDocumentStartJavaScript`) que envía clases/ids por `addWebMessageListener` y recibe el CSS. Una regla por
+  selector para que un selector inválido no anule el resto. Scriptlets/redirect resources no se usan (limitación).
+- Si la `.so` no carga, se usa `SimpleBlocker` (solo reglas `||dominio^`) con las mismas listas.
+- Actualización: WorkManager periódico 7 días, inicial 1 día, Wi-Fi + batería no baja; "Actualizar ahora" usa la red
+  disponible. Descarga condicional con ETag / If-Modified-Since; User-Agent genérico "Kapsula".
+- `NativeEngineTest` prueba el JNI en la JVM usando la build host (`cargo build --release`) si existe.

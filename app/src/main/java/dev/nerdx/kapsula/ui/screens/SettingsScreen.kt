@@ -52,9 +52,13 @@ import kotlinx.coroutines.launch
 fun SettingsExtraSections(vm: BrowserViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val status by vm.graph.adBlocker.status.collectAsStateWithLifecycle()
     SectionLabel("bloqueador")
-    SwitchRow("Bloquear anuncios y rastreadores", "Listas EasyList y EasyPrivacy incluidas en la app.", s.adBlockEnabled) {
+    SwitchRow("Bloquear anuncios y rastreadores", "Motor adblock-rust: bloqueo de red y cosmético. " + status.message, s.adBlockEnabled) {
         scope.launch { vm.graph.settings.setAdBlock(it) }
+    }
+    SettingRow("Listas de filtros", "Activar listas, agregar las tuyas, actualizar · última: ${formatDate(s.lastFilterUpdate)}") {
+        vm.screen = dev.nerdx.kapsula.ui.Screen.FilterLists
     }
 }
 
