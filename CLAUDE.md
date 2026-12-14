@@ -50,3 +50,17 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
   tabla `shield_exemptions` (migración 2→3) y vale para todos los contenedores; copia en memoria
   (`ConcurrentHashMap`) para consultas desde los hilos de red. Desactiva bloqueo de red y cosmético.
 - El contador del escudo cuenta solo peticiones de red bloqueadas en la página actual (se reinicia en onPageStarted).
+
+## Botón de limpiar (cambio 3)
+- `DataCleaner`: "Limpiar este contenedor" cierra sus pestañas, borra cookies (`removeAllCookies`), `WebStorage.deleteAllData`
+  (localStorage, IndexedDB, Cache Storage, registros de service workers), permisos de ubicación y la caché HTTP (con un
+  WebView temporal del mismo perfil y `clearCache(true)`); además, para perfiles que no son el predeterminado, borra el
+  perfil entero con `deleteProfile` (con reintentos mientras siga en uso) y se recrea con el mismo nombre al volver a usarlo.
+  `ServiceWorkerController` no permite desregistrar workers, por eso se usa `deleteAllData` + `deleteProfile`.
+- "Sin contenedor" usa el perfil `Default`, que no se puede borrar: solo se limpia con las APIs.
+- "Limpiar solo este sitio": caduca las cookies del dominio (host, dominio base y www, rutas `/` y las del path actual)
+  y `deleteOrigin` para http/https de esos hosts. La caché HTTP no se puede borrar por sitio (limitación).
+- La casilla de historial borra el historial del contenedor; en modo "solo este sitio" borra solo las visitas a ese sitio
+  dentro del contenedor (decisión: es lo coherente con la opción elegida).
+- En una pestaña privada, "limpiar el contenedor" cierra todas las privadas (su perfil temporal se borra).
+- La acción real corre detrás de la animación de fuego (a los ~700 ms) para no mostrar la página a medio borrar.

@@ -126,4 +126,14 @@ class RepositoriesTest {
         assertFalse(repo.isBookmarked("https://a.com").first())
         assertFalse(repo.toggle("", "nada"))
     }
+
+    @Test fun clearSiteOnlyTouchesThatSiteInThatContainer() = runTest {
+        val history = HistoryRepository(historyDao)
+        historyDao.insert(HistoryEntity(url = "https://www.site.com/a", title = "", containerId = "c1"))
+        historyDao.insert(HistoryEntity(url = "https://m.site.com/b", title = "", containerId = "c1"))
+        historyDao.insert(HistoryEntity(url = "https://site.com/", title = "", containerId = "c2"))
+        historyDao.insert(HistoryEntity(url = "https://othersite.com/", title = "", containerId = "c1"))
+        assertEquals(2, history.clearSiteInContainer("site.com", "c1"))
+        assertEquals(listOf("https://site.com/", "https://othersite.com/"), historyDao.items.value.map { it.url })
+    }
 }

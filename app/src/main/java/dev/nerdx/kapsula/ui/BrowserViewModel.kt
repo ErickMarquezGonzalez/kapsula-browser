@@ -118,6 +118,38 @@ class BrowserViewModel(val graph: AppGraph) : ViewModel() {
 
     suspend fun ruleContainerFor(url: String): String? = graph.rules.containerFor(url)
 
+    // ------------------------------------------------------------------ botón de limpiar
+
+    var fire by mutableStateOf<dev.nerdx.kapsula.ui.components.FireRequest?>(null)
+
+    private fun startFire(message: String?, toastAfter: String?, action: () -> Unit) {
+        fire = dev.nerdx.kapsula.ui.components.FireRequest({ action(); toastAfter?.let { toast(it) } }, message)
+    }
+
+    private fun containerName(id: String?): String =
+        id?.let { cid -> containers.value.firstOrNull { it.id == cid }?.name } ?: "Sin contenedor"
+
+    fun fireContainer(containerId: String?, isPrivate: Boolean, alsoHistory: Boolean) {
+        val name = if (isPrivate) "sesión privada" else containerName(containerId)
+        startFire("limpiando «$name»…", "«$name» quedó limpio") {
+            graph.cleaner.clearContainer(containerId, isPrivate, alsoHistory)
+        }
+    }
+
+    fun fireSite(tab: BrowserTab, alsoHistory: Boolean) {
+        val site = UrlUtils.displayHost(tab.url)
+        startFire("limpiando $site…", null) {
+            val done = graph.cleaner.clearSite(tab, alsoHistory)
+            toast(if (done != null) "Datos de $done borrados en «${if (tab.isPrivate) "privada" else containerName(tab.containerId)}»" else "No hay sitio que limpiar")
+        }
+    }
+
+    fun fireAll(alsoHistory: Boolean) {
+        startFire("limpiando todo…", "Todos los contenedores quedaron limpios") {
+            graph.cleaner.clearAll(containers.value.map { it.id }, alsoHistory)
+        }
+    }
+
     var toastMessage by mutableStateOf<String?>(null)
     fun toast(msg: String) { toastMessage = msg }
 }
