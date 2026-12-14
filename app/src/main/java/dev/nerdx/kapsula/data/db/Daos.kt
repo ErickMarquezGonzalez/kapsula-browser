@@ -170,3 +170,15 @@ interface FilterListDao {
     @Query("DELETE FROM filter_lists WHERE id = :id AND builtin = 0")
     suspend fun deleteCustom(id: String)
 }
+
+@Dao
+interface ShieldDao {
+    @Query("SELECT * FROM shield_exemptions ORDER BY domain")
+    fun observeAll(): Flow<List<ShieldExemptionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: ShieldExemptionEntity)
+
+    @Query("DELETE FROM shield_exemptions WHERE domain = :domain")
+    suspend fun delete(domain: String)
+}
