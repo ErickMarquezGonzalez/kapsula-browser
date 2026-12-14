@@ -44,3 +44,9 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Actualización: WorkManager periódico 7 días, inicial 1 día, Wi-Fi + batería no baja; "Actualizar ahora" usa la red
   disponible. Descarga condicional con ETag / If-Modified-Since; User-Agent genérico "Kapsula".
 - `NativeEngineTest` prueba el JNI en la JVM usando la build host (`cargo build --release`) si existe.
+
+## Escudo por sitio (cambio 2)
+- La excepción se guarda por dominio registrable aproximado (`UrlUtils.baseDomain`, sin lista PSL completa) en la
+  tabla `shield_exemptions` (migración 2→3) y vale para todos los contenedores; copia en memoria
+  (`ConcurrentHashMap`) para consultas desde los hilos de red. Desactiva bloqueo de red y cosmético.
+- El contador del escudo cuenta solo peticiones de red bloqueadas en la página actual (se reinicia en onPageStarted).

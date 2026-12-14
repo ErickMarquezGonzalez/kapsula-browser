@@ -60,6 +60,10 @@ fun SettingsExtraSections(vm: BrowserViewModel) {
     SettingRow("Listas de filtros", "Activar listas, agregar las tuyas, actualizar · última: ${formatDate(s.lastFilterUpdate)}") {
         vm.screen = dev.nerdx.kapsula.ui.Screen.FilterLists
     }
+    val exempt by vm.graph.shields.exemptions.collectAsStateWithLifecycle(initialValue = emptyList())
+    SettingRow("Sitios con el bloqueo desactivado", if (exempt.isEmpty()) "Ninguno" else "${exempt.size} sitios") {
+        vm.screen = dev.nerdx.kapsula.ui.Screen.ShieldSites
+    }
 }
 
 @Composable

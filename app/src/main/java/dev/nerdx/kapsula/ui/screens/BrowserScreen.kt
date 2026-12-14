@@ -127,6 +127,10 @@ import dev.nerdx.kapsula.ui.components.ContainerChip
 import dev.nerdx.kapsula.ui.components.ContainerPickerSheet
 import dev.nerdx.kapsula.ui.components.ContainerVisuals
 import dev.nerdx.kapsula.ui.components.PickerChoice
+import dev.nerdx.kapsula.ui.components.ShieldButton
+import dev.nerdx.kapsula.ui.components.ShieldPanel
+import dev.nerdx.kapsula.ui.components.ShieldState
+import dev.nerdx.kapsula.data.repo.ShieldRepository
 import dev.nerdx.kapsula.ui.theme.K
 import dev.nerdx.kapsula.ui.theme.Mono
 import dev.nerdx.kapsula.util.UrlUtils
@@ -387,6 +391,33 @@ fun BrowserScreen(vm: BrowserViewModel) {
 /** Huecos para elementos que agregan fases posteriores (escudo, botón de limpiar). */
 @Composable
 fun TopBarExtras(vm: BrowserViewModel, tab: BrowserTab?) {
+    ShieldControl(vm, tab)
+}
+
+@Composable
+private fun ShieldControl(vm: BrowserViewModel, tab: BrowserTab?) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val exemptions by vm.graph.shields.exemptions.collectAsStateWithLifecycle(initialValue = emptyList())
+    var panel by remember { mutableStateOf(false) }
+    val host = tab?.url?.takeIf { it.startsWith("http") }?.let { UrlUtils.host(it) }
+    if (tab == null || host == null) return
+    val key = ShieldRepository.siteKey(host)
+    val state = when {
+        !settings.adBlockEnabled -> ShieldState.OffGlobal
+        exemptions.any { it.domain == key } -> ShieldState.OffForSite
+        else -> ShieldState.On
+    }
+    ShieldButton(state, tab.blockedCount) { panel = true }
+    if (panel) {
+        ShieldPanel(
+            site = key,
+            state = state,
+            blockedCount = tab.blockedCount,
+            onToggleSite = { on -> vm.setSiteBlocking(tab, host, on) },
+            onOpenSettings = { panel = false; vm.screen = Screen.Settings },
+            onDismiss = { panel = false },
+        )
+    }
 }
 
 /** Capas superpuestas que agregan fases posteriores. */

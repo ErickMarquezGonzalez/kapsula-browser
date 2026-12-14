@@ -108,6 +108,14 @@ class BrowserViewModel(val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.rules.removeDomain(tab.url); toast("Regla eliminada") }
     }
 
+    /** Escudo por sitio: guarda la decisión (todos los contenedores) y recarga la pestaña. */
+    fun setSiteBlocking(tab: BrowserTab, host: String, enabled: Boolean) {
+        viewModelScope.launch {
+            graph.shields.setBlocking(host, enabled)
+            tabs.reload(tab)
+        }
+    }
+
     suspend fun ruleContainerFor(url: String): String? = graph.rules.containerFor(url)
 
     var toastMessage by mutableStateOf<String?>(null)

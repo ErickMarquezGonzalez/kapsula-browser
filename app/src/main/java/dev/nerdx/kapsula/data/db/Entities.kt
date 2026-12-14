@@ -80,3 +80,10 @@ data class FilterListEntity(
     val lastError: String? = null,
     val sortOrder: Int = 0,
 )
+
+/** Sitios (dominio registrable) donde el usuario desactivó el bloqueador. Aplica a todos los contenedores. */
+@Entity(tableName = "shield_exemptions")
+data class ShieldExemptionEntity(
+    @PrimaryKey val domain: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
