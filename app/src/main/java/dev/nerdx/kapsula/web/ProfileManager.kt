@@ -1,5 +1,6 @@
 package dev.nerdx.kapsula.web
 
+import android.annotation.SuppressLint
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -12,6 +13,8 @@ import androidx.webkit.WebViewFeature
  * Cada contenedor es un Profile de androidx.webkit. "Sin contenedor" usa el perfil por defecto.
  * Todas las llamadas deben hacerse en el hilo principal.
  */
+// Todas las llamadas a perfiles están protegidas por ProfileManager.supported (MULTI_PROFILE).
+@SuppressLint("RequiresFeature")
 class ProfileManager {
     val supported: Boolean by lazy {
         runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }.getOrDefault(false)

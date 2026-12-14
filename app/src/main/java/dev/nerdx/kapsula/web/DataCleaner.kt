@@ -1,5 +1,6 @@
 package dev.nerdx.kapsula.web
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
@@ -15,6 +16,8 @@ import kotlinx.coroutines.launch
  * Botón de limpiar ("Fire Button"): borra la sesión web de UN contenedor sin tocar los demás.
  * Se usa desde el hilo principal.
  */
+// Todas las llamadas a perfiles están protegidas por ProfileManager.supported (MULTI_PROFILE).
+@SuppressLint("RequiresFeature")
 class DataCleaner(
     private val app: Application,
     private val tabs: TabManager,

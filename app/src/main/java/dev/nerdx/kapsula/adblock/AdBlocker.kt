@@ -1,5 +1,6 @@
 package dev.nerdx.kapsula.adblock
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -176,6 +177,7 @@ class AdBlocker(
     private fun cosmeticActive(tab: BrowserTab): Boolean =
         enabled && NativeEngine.available && tab.pageHost?.let { !isSiteExempt(it) } != false
 
+    @SuppressLint("RequiresFeature") // comprobado arriba con WebViewFeature
     override fun setupWebView(tab: BrowserTab, webView: WebView) {
         if (!NativeEngine.available) return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
