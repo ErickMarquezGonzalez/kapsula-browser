@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -32,6 +33,8 @@ data class Settings(
     val multiProfileWarningShown: Boolean = false,
     val filterUpdateWifiOnly: Boolean = true,
     val lastFilterUpdate: Long = 0,
+    val blockPopups: Boolean = true,
+    val popupAllowedSites: Set<String> = emptySet(),
 ) {
     val searchTemplate: String
         get() = if (searchEngine == SearchEngine.CUSTOM && customSearchTemplate.contains("%s"))
@@ -53,6 +56,8 @@ class SettingsStore(private val context: Context) {
         val seeded = booleanPreferencesKey("containers_seeded")
         val wifiOnly = booleanPreferencesKey("filter_update_wifi_only")
         val lastFilterUpdate = longPreferencesKey("last_filter_update")
+        val blockPopups = booleanPreferencesKey("block_popups")
+        val popupAllowed = stringSetPreferencesKey("popup_allowed_sites")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -69,6 +74,8 @@ class SettingsStore(private val context: Context) {
         multiProfileWarningShown = this[Keys.mpWarn] ?: false,
         filterUpdateWifiOnly = this[Keys.wifiOnly] ?: true,
         lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
+        blockPopups = this[Keys.blockPopups] ?: true,
+        popupAllowedSites = this[Keys.popupAllowed] ?: emptySet(),
     )
 
     suspend fun setSearchEngine(engine: SearchEngine) = context.dataStore.edit { it[Keys.engine] = engine.name }
@@ -79,6 +86,11 @@ class SettingsStore(private val context: Context) {
     suspend fun setBlockThirdPartyCookies(enabled: Boolean) = context.dataStore.edit { it[Keys.thirdParty] = enabled }
     suspend fun setFilterUpdateWifiOnly(enabled: Boolean) = context.dataStore.edit { it[Keys.wifiOnly] = enabled }
     suspend fun setLastFilterUpdate(time: Long) = context.dataStore.edit { it[Keys.lastFilterUpdate] = time }
+    suspend fun setBlockPopups(enabled: Boolean) = context.dataStore.edit { it[Keys.blockPopups] = enabled }
+    suspend fun setPopupAllowed(site: String, allowed: Boolean) = context.dataStore.edit {
+        val cur = it[Keys.popupAllowed] ?: emptySet()
+        it[Keys.popupAllowed] = if (allowed) cur + site else cur - site
+    }
     suspend fun setMultiProfileWarningShown() = context.dataStore.edit { it[Keys.mpWarn] = true }
 
     /** Devuelve true solo la primera vez (para crear contenedores de ejemplo). */

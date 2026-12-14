@@ -53,6 +53,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -247,6 +248,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     SuggestionPanel(address.text.toString(), suggestions, onPick = { submit(it) })
                 }
             }
+            tm.blockedPopup?.let { bp -> BlockedPopupBar(vm, bp) }
             if (!addressFocused) {
                 TabStrip(
                     tabs = tm.tabs,
@@ -395,6 +397,37 @@ fun BrowserScreen(vm: BrowserViewModel) {
 fun TopBarExtras(vm: BrowserViewModel, tab: BrowserTab?) {
     ShieldControl(vm, tab)
     FireControl(vm, tab)
+}
+
+@Composable
+private fun BlockedPopupBar(vm: BrowserViewModel, popup: dev.nerdx.kapsula.web.BlockedPopup) {
+    val tm = vm.tabs
+    LaunchedEffect(popup) { delay(12_000); if (tm.blockedPopup == popup) tm.blockedPopup = null }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(K.SurfaceHigh)
+            .border(1.dp, K.Amber.copy(alpha = 0.5f))
+            .padding(start = 14.dp, top = 8.dp, end = 4.dp, bottom = 2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Block, null, tint = K.Amber, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Ventana emergente bloqueada", color = K.Amber, fontFamily = Mono, fontSize = 13.sp)
+                Text(UrlUtils.displayHost(popup.url), color = K.TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = { tm.blockedPopup = null }) { Icon(Icons.Filled.Close, "Cerrar", tint = K.TextDim) }
+        }
+        Row {
+            TextButton(onClick = { tm.openBlockedPopup(popup) }) { Text("Abrir", color = K.Text) }
+            if (popup.openerSite.isNotEmpty()) {
+                TextButton(onClick = { tm.blockedPopup = null; vm.allowPopups(popup.openerSite) }) {
+                    Text("Permitir en ${popup.openerSite}", color = K.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
 }
 
 @Composable

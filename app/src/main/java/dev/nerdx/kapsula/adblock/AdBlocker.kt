@@ -58,6 +58,11 @@ class AdBlocker(
     private val dir = File(context.filesDir, "adblock").apply { mkdirs() }
     private val datFile = File(dir, "engine.dat")
     private val sigFile = File(dir, "engine.sig")
+    private val popupFile = File(dir, "popup-hosts.txt")
+
+    /** Hosts de reglas `||host^$popup` (adblock-rust no soporta la opción popup). */
+    @Volatile private var popupHosts: Set<String> = emptySet()
+    @Volatile private var popupThirdParty: Set<String> = emptySet()
 
     private val _status = MutableStateFlow(BlockerStatus())
     val status: StateFlow<BlockerStatus> = _status
@@ -90,12 +95,18 @@ class AdBlocker(
             if (NativeEngine.available) {
                 var h = 0L
                 var fromCache = false
-                if (!forceRebuild && datFile.exists() && sigFile.exists() && runCatching { sigFile.readText() }.getOrNull() == sig) {
+                if (!forceRebuild && datFile.exists() && popupFile.exists() && sigFile.exists() &&
+                    runCatching { sigFile.readText() }.getOrNull() == sig
+                ) {
                     h = runCatching { NativeEngine.nativeDeserialize(datFile.readBytes()) }.getOrDefault(0L)
                     fromCache = h != 0L
+                    if (fromCache) loadPopupHosts(runCatching { popupFile.readLines() }.getOrDefault(emptyList()))
                 }
                 if (h == 0L) {
                     val texts = enabledLists.mapNotNull { lists.text(it) }
+                    val popupLines = PopupRules.extract(texts.asSequence().flatMap { it.lineSequence() })
+                    loadPopupHosts(popupLines)
+                    runCatching { popupFile.writeText(popupLines.joinToString("\n")) }
                     h = NativeEngine.nativeCreate(texts.toTypedArray())
                     if (h != 0L) {
                         NativeEngine.nativeSerialize(h)?.let { bytes ->
@@ -114,6 +125,7 @@ class AdBlocker(
             } else {
                 val texts = enabledLists.mapNotNull { lists.text(it) }
                 fallback = SimpleBlocker.parse(texts.asSequence().flatMap { it.lineSequence() })
+                loadPopupHosts(PopupRules.extract(texts.asSequence().flatMap { it.lineSequence() }))
             }
         }
         val n = lists.enabled().size
@@ -131,6 +143,33 @@ class AdBlocker(
         settings.setLastFilterUpdate(System.currentTimeMillis())
         reload()
         return changed
+    }
+
+    private fun loadPopupHosts(lines: List<String>) {
+        val all = HashSet<String>()
+        val third = HashSet<String>()
+        for (l in lines) {
+            if (l.startsWith("3p:")) third += l.substring(3) else if (l.isNotBlank()) all += l
+        }
+        popupHosts = all
+        popupThirdParty = third
+    }
+
+    /**
+     * Navegación de documento (pestaña principal o ventana emergente) hacia [url] desde [sourceUrl].
+     * Devuelve true si las listas la bloquean (reglas `$popup`, `$document`, sitios de badware).
+     */
+    override fun isNavigationBlocked(url: String, sourceUrl: String?, popup: Boolean): Boolean {
+        if (!enabled || !url.startsWith("http")) return false
+        val sourceHost = sourceUrl?.let { dev.nerdx.kapsula.util.UrlUtils.host(it) }
+        if (sourceHost != null && isSiteExempt(sourceHost)) return false
+        val host = dev.nerdx.kapsula.util.UrlUtils.host(url) ?: return false
+        if (popup && PopupRules.matches(host, sourceHost, popupHosts, popupThirdParty)) return true
+        if (!NativeEngine.available) return false
+        return lock.read {
+            val h = handle
+            h != 0L && NativeEngine.nativeCheck(h, url, sourceUrl ?: url, "document") == 1
+        }
     }
 
     // ------------------------------------------------------------------ red

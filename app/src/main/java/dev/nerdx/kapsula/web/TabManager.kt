@@ -70,6 +70,9 @@ interface RequestFilter {
 
     /** La página empezó a mostrarse: momento para inyectar el CSS cosmético. */
     fun onPageCommit(tab: BrowserTab, webView: WebView, url: String) {}
+
+    /** Navegación de documento bloqueada por las listas (sitios maliciosos, `$popup`, `$document`). */
+    fun isNavigationBlocked(url: String, sourceUrl: String?, popup: Boolean): Boolean = false
 }
 
 /**
@@ -96,6 +99,7 @@ class TabManager(
     val selected: BrowserTab? get() = tabs.firstOrNull { it.id == selectedId }
 
     var linkMenu by mutableStateOf<LinkMenuRequest?>(null)
+    var blockedPopup by mutableStateOf<BlockedPopup?>(null)
     var fileChooser by mutableStateOf<FileChooserRequest?>(null)
     var customView by mutableStateOf<View?>(null)
         private set
@@ -519,6 +523,47 @@ class TabManager(
 
     private fun toast(msg: String) { _events.tryEmit(BrowserEvent.Toast(msg)) }
 
+    /**
+     * Decide si una ventana emergente pendiente se abre. Devuelve true si se acepta (y entra en la barra).
+     * - Bloqueada siempre si las listas la marcan (anuncios, `$popup`, sitios de badware).
+     * - Se abre si es del mismo sitio que la página que la abrió, si viene de un enlace real cuyo destino
+     *   coincide, o si el usuario permitió las ventanas emergentes en ese sitio.
+     * - Si no, se bloquea y se ofrece abrirla con la barra de aviso.
+     */
+    private fun decidePopup(tab: BrowserTab, view: WebView, url: String): Boolean {
+        val info = tab.popup ?: return true
+        tab.popup = null
+        val opener = tabs.firstOrNull { it.id == info.openerId }
+        val openerHost = UrlUtils.host(info.openerUrl)
+        val host = UrlUtils.host(url)
+        val filter = requestFilter
+        val listed = filter?.isNavigationBlocked(url, info.openerUrl, popup = true) == true
+        val sameSite = host != null && openerHost != null && UrlUtils.baseDomain(host) == UrlUtils.baseDomain(openerHost)
+        val fromRealLink = host != null && info.anchorHost != null && host == info.anchorHost
+        val openerSite = openerHost?.let { UrlUtils.baseDomain(it.removePrefix("www.")) } ?: ""
+        val allowedSite = openerSite in settings.popupAllowedSites
+        val accept = !listed && (!settings.blockPopups || sameSite || fromRealLink || allowedSite)
+        if (accept) {
+            val index = opener?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }?.plus(1) ?: tabs.size
+            tabs.add(index, tab)
+            select(tab.id)
+            return true
+        }
+        mainHandler.post { destroyWebView(tab) }
+        if (opener != null) opener.blockedCount++
+        if (!listed && url.startsWith("http")) {
+            blockedPopup = BlockedPopup(info.openerId, url, openerSite)
+        }
+        return false
+    }
+
+    /** Abre una ventana emergente bloqueada como pestaña normal en el contenedor de la página. */
+    fun openBlockedPopup(popup: BlockedPopup) {
+        blockedPopup = null
+        val opener = tabs.firstOrNull { it.id == popup.openerTabId }
+        openTab(popup.url, opener?.containerId, private = opener?.isPrivate == true, applyRules = true, after = opener)
+    }
+
     private fun updateNav(tab: BrowserTab, view: WebView) {
         tab.canGoBack = view.canGoBack()
         tab.canGoForward = view.canGoForward()
@@ -528,8 +573,16 @@ class TabManager(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             val scheme = uri.scheme?.lowercase() ?: return false
+            if (tab.popup != null && request.isForMainFrame) {
+                if (scheme == "about" && uri.toString() == "about:blank") return false
+                return !decidePopup(tab, view, uri.toString())
+            }
             when (scheme) {
                 "http", "https" -> {
+                    if (request.isForMainFrame && requestFilter?.isNavigationBlocked(uri.toString(), tab.pageUrl, popup = false) == true) {
+                        toast("Kapsula bloqueó un sitio peligroso: ${uri.host}")
+                        return true
+                    }
                     if (request.isForMainFrame && !tab.isPrivate) {
                         val rc = ruleContainerFor(uri.toString())
                         if (rc != null && rc != tab.containerId) {
@@ -560,6 +613,9 @@ class TabManager(
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (tab.popup != null && url != "about:blank") {
+                if (!decidePopup(tab, view, url)) { view.stopLoading(); return }
+            }
             tab.url = url
             tab.pageUrl = url
             tab.pageHost = UrlUtils.host(url)
@@ -623,19 +679,25 @@ class TabManager(
         }
 
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            // Sin gesto del usuario nunca se abre nada.
             if (!isUserGesture) return false
+            val hit = view.hitTestResult
+            val anchorHost = if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE) UrlUtils.host(hit.extra) else null
             val newTab = BrowserTab(UUID.randomUUID().toString(), tab.containerId, tab.isPrivate)
-            val index = tabs.indexOf(tab).takeIf { it >= 0 }?.plus(1) ?: tabs.size
-            tabs.add(index, newTab)
+            newTab.popup = PopupInfo(tab.id, tab.pageUrl ?: tab.url, anchorHost)
+            // El WebView se crea fuera de la barra: solo entra si la primera navegación pasa los filtros.
             val wv = createWebView(newTab)
-            val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+            val transport = resultMsg.obj as? WebView.WebViewTransport ?: run { destroyWebView(newTab); return false }
             transport.webView = wv
             resultMsg.sendToTarget()
-            select(newTab.id)
+            mainHandler.postDelayed({
+                if (newTab.popup != null && newTab !in tabs) destroyWebView(newTab)
+            }, 6000)
             return true
         }
 
         override fun onCloseWindow(window: WebView) {
+            if (tab.popup != null && tab !in tabs) { mainHandler.post { destroyWebView(tab) }; return }
             tabs.firstOrNull { it.webView === window }?.let { close(it.id) }
         }
 

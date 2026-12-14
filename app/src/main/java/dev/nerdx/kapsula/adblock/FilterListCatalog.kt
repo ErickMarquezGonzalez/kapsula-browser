@@ -28,6 +28,10 @@ object FilterListCatalog {
             "https://github.com/uBlockOrigin/uAssets", "GPLv3 — © Raymond Hill y colaboradores de uAssets",
         ),
         BuiltinList(
+            "ublock-badware", "uBlock filters – Badware risks", "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+            "https://github.com/uBlockOrigin/uAssets", "GPLv3 — © Raymond Hill y colaboradores de uAssets",
+        ),
+        BuiltinList(
             "adguard-base", "AdGuard Base", "https://filters.adtidy.org/extension/ublock/filters/2.txt",
             "https://github.com/AdguardTeam/AdguardFilters", "GPLv3 — © AdGuard Software Ltd.",
         ),

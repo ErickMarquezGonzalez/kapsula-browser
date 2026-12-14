@@ -116,6 +116,13 @@ class BrowserViewModel(val graph: AppGraph) : ViewModel() {
         }
     }
 
+    fun allowPopups(site: String) {
+        viewModelScope.launch {
+            graph.settings.setPopupAllowed(site, true)
+            toast("Ventanas emergentes permitidas en $site. Vuelve a tocar el botón en la página.")
+        }
+    }
+
     suspend fun ruleContainerFor(url: String): String? = graph.rules.containerFor(url)
 
     // ------------------------------------------------------------------ botón de limpiar

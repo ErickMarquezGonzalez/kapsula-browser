@@ -60,6 +60,16 @@ fun SettingsExtraSections(vm: BrowserViewModel) {
     SettingRow("Listas de filtros", "Activar listas, agregar las tuyas, actualizar · última: ${formatDate(s.lastFilterUpdate)}") {
         vm.screen = dev.nerdx.kapsula.ui.Screen.FilterLists
     }
+    SwitchRow(
+        "Bloquear ventanas emergentes",
+        "Solo se abren las del mismo sitio o las de enlaces reales. Las demás muestran un aviso para abrirlas.",
+        s.blockPopups,
+    ) { scope.launch { vm.graph.settings.setBlockPopups(it) } }
+    s.popupAllowedSites.sorted().forEach { site ->
+        SettingRow("Ventanas permitidas en $site", "Toca para quitar") {
+            scope.launch { vm.graph.settings.setPopupAllowed(site, false) }
+        }
+    }
     val exempt by vm.graph.shields.exemptions.collectAsStateWithLifecycle(initialValue = emptyList())
     SettingRow("Sitios con el bloqueo desactivado", if (exempt.isEmpty()) "Ninguno" else "${exempt.size} sitios") {
         vm.screen = dev.nerdx.kapsula.ui.Screen.ShieldSites
