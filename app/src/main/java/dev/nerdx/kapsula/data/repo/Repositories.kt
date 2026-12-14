@@ -148,6 +148,16 @@ class HistoryRepository(
     suspend fun clear() = dao.clear()
     suspend fun clearContainer(containerId: String?) = dao.clearContainer(containerId)
 
+    /** Borra el historial de un sitio (dominio y subdominios) dentro de un contenedor. */
+    suspend fun clearSiteInContainer(siteDomain: String, containerId: String?): Int {
+        val ids = dao.byContainer(containerId).filter { e ->
+            val h = UrlUtils.host(e.url) ?: return@filter false
+            h == siteDomain || h.endsWith(".$siteDomain")
+        }.map { it.id }
+        ids.chunked(500).forEach { dao.deleteIds(it) }
+        return ids.size
+    }
+
     companion object {
         const val DEDUPE_MS = 30 * 60 * 1000L
     }

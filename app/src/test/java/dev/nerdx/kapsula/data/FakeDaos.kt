@@ -61,6 +61,8 @@ class FakeHistoryDao : HistoryDao {
     override suspend fun delete(id: Long) { items.value = items.value.filterNot { it.id == id } }
     override suspend fun clear() { items.value = emptyList() }
     override suspend fun clearContainer(containerId: String?) { items.value = items.value.filterNot { it.containerId == containerId } }
+    override suspend fun byContainer(containerId: String?) = items.value.filter { it.containerId == containerId }
+    override suspend fun deleteIds(ids: List<Long>) { items.value = items.value.filterNot { it.id in ids } }
 }
 
 class FakeBookmarkDao : BookmarkDao {

@@ -57,6 +57,9 @@ import dev.nerdx.kapsula.ui.ContainersViewModel
 import dev.nerdx.kapsula.ui.components.ContainerBadge
 import dev.nerdx.kapsula.ui.components.ContainerVisuals
 import dev.nerdx.kapsula.ui.components.KTopBar
+import dev.nerdx.kapsula.ui.components.FireConfirmDialog
+import dev.nerdx.kapsula.ui.components.FireOrange
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import dev.nerdx.kapsula.ui.theme.K
 import dev.nerdx.kapsula.ui.theme.Mono
 
@@ -67,11 +70,41 @@ fun containersViewModel(vm: BrowserViewModel): ContainersViewModel =
 /** Acciones extra por contenedor que agregan fases posteriores (botón de limpiar). */
 @Composable
 fun ContainerRowExtras(vm: BrowserViewModel, container: ContainerEntity?) {
+    var confirm by remember { mutableStateOf(false) }
+    IconButton(onClick = { confirm = true }) {
+        Icon(Icons.Filled.LocalFireDepartment, "Limpiar", tint = FireOrange)
+    }
+    if (confirm) {
+        val name = container?.name ?: "Sin contenedor"
+        FireConfirmDialog(
+            title = "Limpiar «$name»",
+            text = "Se cierran sus pestañas y se borran sus cookies, almacenamiento, caché y service workers. " +
+                "El contenedor, su color y sus reglas se conservan. Los demás contenedores no se tocan.",
+            historyLabel = "Borrar también su historial",
+            onConfirm = { h -> confirm = false; vm.fireContainer(container?.id, false, h) },
+            onDismiss = { confirm = false },
+        )
+    }
 }
 
 /** Acciones extra en la barra de la pantalla de contenedores. */
 @Composable
 fun ContainersTopActions(vm: BrowserViewModel) {
+    var confirm by remember { mutableStateOf(false) }
+    TextButton(onClick = { confirm = true }) {
+        Icon(Icons.Filled.LocalFireDepartment, null, tint = FireOrange)
+        Text(" Limpiar todo", color = FireOrange, fontFamily = Mono)
+    }
+    if (confirm) {
+        FireConfirmDialog(
+            title = "¿Limpiar todo?",
+            text = "Se cierran todas las pestañas y se borran las cookies y datos de todos los contenedores, " +
+                "de «Sin contenedor» y de la sesión privada. Los contenedores y sus reglas se conservan.",
+            historyLabel = "Borrar también todo el historial",
+            onConfirm = { h -> confirm = false; vm.fireAll(h) },
+            onDismiss = { confirm = false },
+        )
+    }
 }
 
 @Composable

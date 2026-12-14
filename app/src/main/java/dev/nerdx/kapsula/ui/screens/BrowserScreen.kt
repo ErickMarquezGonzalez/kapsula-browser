@@ -128,6 +128,8 @@ import dev.nerdx.kapsula.ui.components.ContainerPickerSheet
 import dev.nerdx.kapsula.ui.components.ContainerVisuals
 import dev.nerdx.kapsula.ui.components.PickerChoice
 import dev.nerdx.kapsula.ui.components.ShieldButton
+import dev.nerdx.kapsula.ui.components.FireButton
+import dev.nerdx.kapsula.ui.components.FireSheet
 import dev.nerdx.kapsula.ui.components.ShieldPanel
 import dev.nerdx.kapsula.ui.components.ShieldState
 import dev.nerdx.kapsula.data.repo.ShieldRepository
@@ -392,6 +394,25 @@ fun BrowserScreen(vm: BrowserViewModel) {
 @Composable
 fun TopBarExtras(vm: BrowserViewModel, tab: BrowserTab?) {
     ShieldControl(vm, tab)
+    FireControl(vm, tab)
+}
+
+@Composable
+private fun FireControl(vm: BrowserViewModel, tab: BrowserTab?) {
+    val containers by vm.containers.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    FireButton { open = true }
+    if (open && tab != null) {
+        val look = ContainerVisuals.look(tab.containerId, tab.isPrivate, containers.associateBy { it.id })
+        FireSheet(
+            look = look,
+            isPrivate = tab.isPrivate,
+            site = tab.url.takeIf { it.startsWith("http") }?.let { UrlUtils.displayHost(it) },
+            onClearContainer = { h -> open = false; vm.fireContainer(tab.containerId, tab.isPrivate, h) },
+            onClearSite = { h -> open = false; vm.fireSite(tab, h) },
+            onDismiss = { open = false },
+        )
+    }
 }
 
 @Composable

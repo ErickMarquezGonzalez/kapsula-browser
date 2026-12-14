@@ -112,6 +112,12 @@ interface HistoryDao {
 
     @Query("DELETE FROM history WHERE containerId IS :containerId")
     suspend fun clearContainer(containerId: String?)
+
+    @Query("SELECT * FROM history WHERE containerId IS :containerId")
+    suspend fun byContainer(containerId: String?): List<HistoryEntity>
+
+    @Query("DELETE FROM history WHERE id IN (:ids)")
+    suspend fun deleteIds(ids: List<Long>)
 }
 
 @Dao

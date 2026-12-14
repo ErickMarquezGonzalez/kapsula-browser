@@ -12,6 +12,7 @@ import dev.nerdx.kapsula.data.repo.HistoryRepository
 import dev.nerdx.kapsula.data.repo.RuleRepository
 import dev.nerdx.kapsula.data.repo.ShieldRepository
 import dev.nerdx.kapsula.data.repo.TabRepository
+import dev.nerdx.kapsula.web.DataCleaner
 import dev.nerdx.kapsula.web.DownloadHelper
 import dev.nerdx.kapsula.web.ProfileManager
 import dev.nerdx.kapsula.web.TabManager
@@ -34,6 +35,7 @@ class AppGraph(val app: Application) {
     val downloads = DownloadHelper(app, downloadsRepo, scope)
     val tabs = TabManager(app, scope, profiles, settings, history, rules, tabsRepo, downloads)
     val filterLists = FilterListRepository(app, db.filterLists())
+    val cleaner = DataCleaner(app, tabs, profiles, history, scope)
     val shields = ShieldRepository(db.shields(), scope)
     val adBlocker = AdBlocker(app, settings, filterLists, scope).also {
         it.isSiteExempt = shields::isExempt

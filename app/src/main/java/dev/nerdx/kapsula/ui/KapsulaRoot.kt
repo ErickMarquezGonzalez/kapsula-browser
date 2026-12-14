@@ -24,6 +24,7 @@ fun KapsulaRoot(vm: BrowserViewModel) {
                 SecondaryScreen(vm)
             }
         }
+        vm.fire?.let { req -> dev.nerdx.kapsula.ui.components.FireOverlay(req) { if (vm.fire === req) vm.fire = null } }
     }
     if (vm.showMultiProfileWarning) {
         AlertDialog(
