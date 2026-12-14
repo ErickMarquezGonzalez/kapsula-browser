@@ -16,6 +16,7 @@ android {
     namespace = "dev.nerdx.kapsula"
     compileSdk = 37
     compileSdkMinor = 2
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "dev.nerdx.kapsula"
