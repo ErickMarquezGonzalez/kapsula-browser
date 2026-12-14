@@ -42,9 +42,18 @@ class BrowserTab(
     @Volatile var cosmeticExceptions: Array<String> = emptyArray()
     @Volatile var genericHide: Boolean = false
 
+    /** Ventana emergente aún sin decidir (no está en la barra hasta que se acepta). */
+    var popup: PopupInfo? = null
+
     /** Nombre del perfil de WebView que usa esta pestaña. */
     var profileName: String = ""
 
     val isBlank: Boolean get() = url.isBlank()
     val isSuspended: Boolean get() = webView == null && !isBlank
 }
+
+/** Contexto de una ventana abierta por una página (window.open / target=_blank). */
+data class PopupInfo(val openerId: String, val openerUrl: String?, val anchorHost: String?)
+
+/** Ventana emergente bloqueada que el usuario puede abrir igualmente. */
+data class BlockedPopup(val openerTabId: String, val url: String, val openerSite: String)

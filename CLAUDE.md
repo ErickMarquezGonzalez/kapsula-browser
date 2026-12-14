@@ -69,3 +69,14 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - v1.0 (versionCode 1): fases 1–7, bloqueador simple. v1.1 (versionCode 2): + adblock-rust, escudo por sitio y botón de
   limpiar. Ambas firmadas con el mismo keystore (no versionado); la base de datos migra 1→2→3 al actualizar.
 - Los APK y el keystore se copian a `dist/` (ignorado por git).
+
+## Ventanas emergentes (v1.2, a raíz de un popup de estafa en un sitio de películas)
+- adblock-rust descarta las reglas `$popup`; `PopupRules` extrae `||host^$popup[,third-party]` de las listas y se
+  guarda junto al motor (`popup-hosts.txt`).
+- `onCreateWindow` crea el WebView fuera de la barra; la primera navegación decide (`TabManager.decidePopup`):
+  bloqueada si las listas la marcan (`$popup`, `$document`, badware); se abre si es del mismo sitio, viene de un
+  enlace real cuyo host coincide con el destino, o el sitio que la abrió está en "permitidos". Si no, barra
+  "Ventana emergente bloqueada" con Abrir / Permitir en el sitio. Ajuste "Bloquear ventanas emergentes" (activo).
+- Navegaciones de la pestaña principal a sitios bloqueados por `$document` se cancelan con aviso.
+- Se añadió la lista "uBlock filters – Badware risks" (sitios de descargas falsas/estafas).
+- `ksp.incremental=false`: la caché incremental de KSP se corrompía con AGP 9 al cambiar muchos archivos.
