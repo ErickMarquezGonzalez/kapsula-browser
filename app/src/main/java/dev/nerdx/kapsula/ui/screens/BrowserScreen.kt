@@ -56,6 +56,14 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
@@ -220,6 +228,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     Box(Modifier.fillMaxWidth(tab.progress / 100f).height(2.dp).background(look.color))
                 }
             }
+            if (tab != null && tab.findQuery != null) FindBar(vm, tab)
             // ------------------------------------------------ contenido
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val wv = tab?.webView
@@ -383,6 +392,38 @@ fun TopBarExtras(vm: BrowserViewModel, tab: BrowserTab?) {
 /** Capas superpuestas que agregan fases posteriores. */
 @Composable
 fun BrowserOverlays(vm: BrowserViewModel) {
+}
+
+@Composable
+private fun FindBar(vm: BrowserViewModel, tab: BrowserTab) {
+    val tm = vm.tabs
+    val state = rememberTextFieldState(tab.findQuery.orEmpty())
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(state) { snapshotFlow { state.text.toString() }.collectLatest { tm.find(tab, it) } }
+    Row(
+        Modifier.fillMaxWidth().background(K.Surface).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.FindInPage, null, tint = K.Cyan, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            state = state,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            textStyle = TextStyle(color = K.Text, fontSize = 14.sp, fontFamily = Mono),
+            cursorBrush = SolidColor(K.Cyan),
+            onKeyboardAction = { tm.findNext(tab, true) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            modifier = Modifier.weight(1f).focusRequester(focus),
+        )
+        Text(
+            if (tab.findTotal == 0) "0/0" else "${tab.findCurrent}/${tab.findTotal}",
+            color = K.TextDim, fontFamily = Mono, fontSize = 12.sp,
+        )
+        IconButton(onClick = { tm.findNext(tab, false) }) { Icon(Icons.Filled.KeyboardArrowUp, "Anterior", tint = K.Text) }
+        IconButton(onClick = { tm.findNext(tab, true) }) { Icon(Icons.Filled.KeyboardArrowDown, "Siguiente", tint = K.Text) }
+        IconButton(onClick = { tm.closeFind(tab) }) { Icon(Icons.Filled.Close, "Cerrar", tint = K.TextDim) }
+    }
 }
 
 @Composable
@@ -612,6 +653,13 @@ private fun BrowserMenu(
             MenuItem(if (bookmarked) "Quitar de favoritos" else "Añadir a favoritos", if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder) {
                 onDismiss(); vm.toggleBookmark(tab)
             }
+            MenuItem("Buscar en la página", Icons.Filled.FindInPage) { onDismiss(); tm.find(tab, "") }
+            DropdownMenuItem(
+                text = { Text("Versión de escritorio", color = K.Text) },
+                leadingIcon = { Icon(Icons.Filled.DesktopWindows, null, tint = K.Cyan) },
+                trailingIcon = { Checkbox(checked = tab.desktopMode, onCheckedChange = null) },
+                onClick = { onDismiss(); tm.setDesktopMode(tab, !tab.desktopMode) },
+            )
             MenuItem("Compartir", Icons.Filled.Share) {
                 onDismiss()
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, tab.url), null))
@@ -747,6 +795,19 @@ private fun TabsOverview(
                 itemsIndexed(tabs, key = { _, t -> t.id }) { _, t ->
                     val look = ContainerVisuals.look(t.containerId, t.isPrivate, containerMap)
                     val selected = t.id == selectedId
+                    val dismissState = rememberSwipeToDismissBoxState()
+                    LaunchedEffect(dismissState.currentValue) {
+                        if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) onClose(t.id)
+                    }
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        backgroundContent = {
+                            Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.CenterEnd) {
+                                Icon(Icons.Filled.Close, null, tint = K.Red)
+                            }
+                        },
+                        modifier = Modifier.animateItem(),
+                    ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -771,6 +832,7 @@ private fun TabsOverview(
                             )
                         }
                         IconButton(onClick = { onClose(t.id) }) { Icon(Icons.Filled.Close, "Cerrar", tint = K.TextDim) }
+                    }
                     }
                 }
             }
