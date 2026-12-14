@@ -35,6 +35,8 @@ data class Settings(
     val lastFilterUpdate: Long = 0,
     val blockPopups: Boolean = true,
     val remoteDebugging: Boolean = false,
+    val offerAppLinks: Boolean = true,
+    val appLinkIgnoredSites: Set<String> = emptySet(),
     val popupAllowedSites: Set<String> = emptySet(),
 ) {
     val searchTemplate: String
@@ -59,6 +61,8 @@ class SettingsStore(private val context: Context) {
         val lastFilterUpdate = longPreferencesKey("last_filter_update")
         val blockPopups = booleanPreferencesKey("block_popups")
         val remoteDebug = booleanPreferencesKey("remote_debugging")
+        val offerAppLinks = booleanPreferencesKey("offer_app_links")
+        val appLinkIgnored = stringSetPreferencesKey("app_link_ignored_sites")
         val popupAllowed = stringSetPreferencesKey("popup_allowed_sites")
     }
 
@@ -78,6 +82,8 @@ class SettingsStore(private val context: Context) {
         lastFilterUpdate = this[Keys.lastFilterUpdate] ?: 0L,
         blockPopups = this[Keys.blockPopups] ?: true,
         remoteDebugging = this[Keys.remoteDebug] ?: false,
+        offerAppLinks = this[Keys.offerAppLinks] ?: true,
+        appLinkIgnoredSites = this[Keys.appLinkIgnored] ?: emptySet(),
         popupAllowedSites = this[Keys.popupAllowed] ?: emptySet(),
     )
 
@@ -94,6 +100,11 @@ class SettingsStore(private val context: Context) {
     suspend fun setPopupAllowed(site: String, allowed: Boolean) = context.dataStore.edit {
         val cur = it[Keys.popupAllowed] ?: emptySet()
         it[Keys.popupAllowed] = if (allowed) cur + site else cur - site
+    }
+    suspend fun setOfferAppLinks(enabled: Boolean) = context.dataStore.edit { it[Keys.offerAppLinks] = enabled }
+    suspend fun setAppLinkIgnored(site: String, ignored: Boolean) = context.dataStore.edit {
+        val cur = it[Keys.appLinkIgnored] ?: emptySet()
+        it[Keys.appLinkIgnored] = if (ignored) cur + site else cur - site
     }
     suspend fun setMultiProfileWarningShown() = context.dataStore.edit { it[Keys.mpWarn] = true }
 

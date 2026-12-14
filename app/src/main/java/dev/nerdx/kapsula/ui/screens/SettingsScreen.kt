@@ -70,6 +70,16 @@ fun SettingsExtraSections(vm: BrowserViewModel) {
             scope.launch { vm.graph.settings.setPopupAllowed(site, false) }
         }
     }
+    SwitchRow(
+        "Ofrecer abrir enlaces en apps",
+        "Al tocar un enlace a otro sitio que una app instalada sabe abrir, pregunta si abrirlo en la app, en una copia de Kopia o seguir aquí.",
+        s.offerAppLinks,
+    ) { scope.launch { vm.graph.settings.setOfferAppLinks(it) } }
+    s.appLinkIgnoredSites.sorted().forEach { site ->
+        SettingRow("Sin preguntar en $site", "Se abre siempre en Kapsula · toca para quitar") {
+            scope.launch { vm.graph.settings.setAppLinkIgnored(site, false) }
+        }
+    }
     val exempt by vm.graph.shields.exemptions.collectAsStateWithLifecycle(initialValue = emptyList())
     SettingRow("Sitios con el bloqueo desactivado", if (exempt.isEmpty()) "Ninguno" else "${exempt.size} sitios") {
         vm.screen = dev.nerdx.kapsula.ui.Screen.ShieldSites

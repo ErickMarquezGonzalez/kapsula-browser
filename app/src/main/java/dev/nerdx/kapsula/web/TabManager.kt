@@ -104,6 +104,8 @@ class TabManager(
 
     var linkMenu by mutableStateOf<LinkMenuRequest?>(null)
     var blockedPopup by mutableStateOf<BlockedPopup?>(null)
+    var appLinkPrompt by mutableStateOf<AppLinkPrompt?>(null)
+    val appLinks = AppLinks(app)
     var fileChooser by mutableStateOf<FileChooserRequest?>(null)
     var customView by mutableStateOf<View?>(null)
         private set
@@ -644,6 +646,36 @@ class TabManager(
         openTab(popup.url, opener?.containerId, private = opener?.isPrivate == true, applyRules = true, after = opener)
     }
 
+    // ---------------------------------------------------------------- enlaces de apps
+
+    /**
+     * El usuario tocó un enlace a otro sitio que una app instalada sabe abrir (p. ej. tiktok.com):
+     * se detiene la navegación y se pregunta (app real, copia de Kopia o seguir en Kapsula).
+     */
+    private fun offerAppLink(tab: BrowserTab, url: String): Boolean {
+        if (!settings.offerAppLinks) return false
+        val host = UrlUtils.host(url) ?: return false
+        val site = UrlUtils.baseDomain(host)
+        val current = tab.pageHost
+        if (current != null && UrlUtils.baseDomain(current) == site) return false
+        if (site in settings.appLinkIgnoredSites) return false
+        val apps = appLinks.appsFor(url)
+        if (apps.isEmpty()) return false
+        appLinkPrompt = AppLinkPrompt(tab.id, url, apps, appLinks.kopiaInstalled())
+        return true
+    }
+
+    /** "Seguir en Kapsula": carga el enlace respetando las reglas por dominio. */
+    fun continueAppLinkInBrowser(prompt: AppLinkPrompt, neverAskForSite: Boolean) {
+        appLinkPrompt = null
+        if (neverAskForSite) {
+            UrlUtils.host(prompt.url)?.let { h -> scope.launch { settingsStore.setAppLinkIgnored(UrlUtils.baseDomain(h), true) } }
+        }
+        val tab = tabs.firstOrNull { it.id == prompt.tabId } ?: return
+        val rc = if (tab.isPrivate) null else ruleContainerFor(prompt.url)
+        if (rc != null && rc != tab.containerId) openTab(prompt.url, rc, applyRules = false, after = tab) else load(tab, prompt.url)
+    }
+
     private fun updateNav(tab: BrowserTab, view: WebView) {
         tab.canGoBack = view.canGoBack()
         tab.canGoForward = view.canGoForward()
@@ -663,6 +695,7 @@ class TabManager(
                         toast("Kapsula bloqueó un sitio peligroso: ${uri.host}")
                         return true
                     }
+                    if (request.isForMainFrame && request.hasGesture() && offerAppLink(tab, uri.toString())) return true
                     if (request.isForMainFrame && !tab.isPrivate) {
                         val rc = ruleContainerFor(uri.toString())
                         if (rc != null && rc != tab.containerId) {

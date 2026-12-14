@@ -68,6 +68,7 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 ## Entregas
 - v1.0 (versionCode 1): fases 1–7, bloqueador simple. v1.1 (versionCode 2): + adblock-rust, escudo por sitio y botón de
   limpiar. Ambas firmadas con el mismo keystore (no versionado); la base de datos migra 1→2→3 al actualizar.
+- v1.2 (vc3): ventanas emergentes. v1.3 (vc4): barra seleccionable + herramientas de desarrollador. v1.4 (vc5): enlaces de apps + Kopia.
 - Los APK y el keystore se copian a `dist/` (ignorado por git).
 
 ## Ventanas emergentes (v1.2, a raíz de un popup de estafa en un sitio de películas)
@@ -94,3 +95,14 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Inspector de elementos: Eruda 3.4.3 (MIT) incluido en `assets/devtools` (sin red), inyectado anulando
   define/module/exports para que las páginas con AMD no lo capturen.
 - Ajustes → "Depuración remota" (`WebView.setWebContentsDebuggingEnabled`, apagado por defecto) para chrome://inspect.
+
+## Enlaces de apps y Kopia (v1.4, a pedido del usuario vía la sesión de Kopia)
+- Al tocar (con gesto) un enlace http/https a OTRO sitio, si una app instalada que no es navegador lo declara
+  (`queryIntentActivities` VIEW+BROWSABLE, menos los paquetes que también abren `https://example.invalid/`), se
+  cancela la navegación y se muestra una hoja: "Abrir en <App>" / "Abrir en una copia (Kopia)" / "Seguir en Kapsula"
+  + casilla "abrir siempre <sitio> en Kapsula" (guardada en DataStore, se quita en Ajustes). Ajuste para apagarlo.
+- No se pregunta para enlaces del mismo sitio ni para redirecciones sin gesto (limitación: un acortador que redirige
+  a tiktok.com no muestra la hoja).
+- Kopia (`dev.nerdx.kopia` ≥ 0.4.2): `Intent("dev.nerdx.kopia.action.OPEN_URL", url).setPackage(kopia)` con
+  `extra.PACKAGE` = paquete de la app real si hay una sola. También en el menú largo de un enlace (sin paquete).
+- `<queries>` en el manifiesto para ver Kopia y las apps que abren http/https en Android 11+.

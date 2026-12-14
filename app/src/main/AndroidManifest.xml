@@ -9,6 +9,21 @@
         android:maxSdkVersion="28"
         tools:ignore="ScopedStorage" />
 
+    <!-- Android 11+: ver Kopia y las apps que abren enlaces web (para ofrecer abrirlos en ellas). -->
+    <queries>
+        <package android:name="dev.nerdx.kopia" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+    </queries>
+
     <application
         android:name=".KapsulaApp"
         android:allowBackup="false"
