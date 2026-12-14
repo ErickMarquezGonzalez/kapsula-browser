@@ -64,6 +64,12 @@ class FileChooserRequest(
 interface RequestFilter {
     /** Devuelve una respuesta vacía si la petición se bloquea, o null para dejarla pasar. */
     fun intercept(tab: BrowserTab, request: WebResourceRequest): WebResourceResponse?
+
+    /** Configura un WebView recién creado (scripts de documento, listeners). */
+    fun setupWebView(tab: BrowserTab, webView: WebView) {}
+
+    /** La página empezó a mostrarse: momento para inyectar el CSS cosmético. */
+    fun onPageCommit(tab: BrowserTab, webView: WebView, url: String) {}
 }
 
 /**
@@ -374,6 +380,7 @@ class TabManager(
             startDownload(tab, url, userAgent, contentDisposition, mimeType)
         }
         wv.setOnLongClickListener { onLongPress(tab, wv) }
+        requestFilter?.setupWebView(tab, wv)
         wv.setFindListener { active, total, done ->
             if (done) { tab.findCurrent = if (total == 0) 0 else active + 1; tab.findTotal = total }
         }
@@ -558,6 +565,10 @@ class TabManager(
             tab.loading = true
             tab.blockedCount = 0
             updateNav(tab, view)
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            requestFilter?.onPageCommit(tab, view, url)
         }
 
         override fun onPageFinished(view: WebView, url: String) {

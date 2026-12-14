@@ -4,13 +4,16 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
         ContainerEntity::class, DomainRuleEntity::class, BookmarkEntity::class,
         HistoryEntity::class, DownloadEntity::class, TabEntity::class,
+        FilterListEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class KapsulaDatabase : RoomDatabase() {
@@ -20,9 +23,23 @@ abstract class KapsulaDatabase : RoomDatabase() {
     abstract fun history(): HistoryDao
     abstract fun downloads(): DownloadDao
     abstract fun tabs(): TabDao
+    abstract fun filterLists(): FilterListDao
 
     companion object {
         fun build(context: Context): KapsulaDatabase =
-            Room.databaseBuilder(context, KapsulaDatabase::class.java, "kapsula.db").build()
+            Room.databaseBuilder(context, KapsulaDatabase::class.java, "kapsula.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `filter_lists` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `url` TEXT NOT NULL, " +
+                        "`enabled` INTEGER NOT NULL, `builtin` INTEGER NOT NULL, `homepage` TEXT, `license` TEXT, " +
+                        "`lastUpdated` INTEGER NOT NULL, `lastChecked` INTEGER NOT NULL, `etag` TEXT, `lastModified` TEXT, " +
+                        "`lastError` TEXT, `sortOrder` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+            }
+        }
     }
 }

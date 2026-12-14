@@ -146,3 +146,27 @@ interface TabDao {
         insertAll(tabs)
     }
 }
+
+@Dao
+interface FilterListDao {
+    @Query("SELECT * FROM filter_lists ORDER BY builtin DESC, sortOrder, name")
+    fun observeAll(): Flow<List<FilterListEntity>>
+
+    @Query("SELECT * FROM filter_lists ORDER BY builtin DESC, sortOrder, name")
+    suspend fun getAll(): List<FilterListEntity>
+
+    @Query("SELECT * FROM filter_lists WHERE id = :id")
+    suspend fun get(id: String): FilterListEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfMissing(list: FilterListEntity)
+
+    @Upsert
+    suspend fun upsert(list: FilterListEntity)
+
+    @Query("UPDATE filter_lists SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean)
+
+    @Query("DELETE FROM filter_lists WHERE id = :id AND builtin = 0")
+    suspend fun deleteCustom(id: String)
+}
