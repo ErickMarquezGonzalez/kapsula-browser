@@ -237,3 +237,13 @@ body.fullscreen-page #titlebar, body.fullscreen-page #toolbar, body.fullscreen-p
 #fire-anim .flame { position: absolute; bottom: -40px; width: var(--w); height: var(--h); left: var(--x); background: radial-gradient(ellipse at 50% 80%, #FFF3B0 0%, #FFB000 25%, #FF5A00 55%, rgba(255,0,0,0) 72%); border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%; filter: blur(2px); animation: rise var(--d) ease-in forwards; animation-delay: var(--delay); opacity: 0; mix-blend-mode: screen; }
 @keyframes rise { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-115vh) scale(1.3); opacity: 0; } }
 @keyframes glow { 0% { opacity: 0; } 25% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Rastro (grabador de tráfico) */
+.rec-pill { -webkit-app-region: no-drag; flex: none; height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid #FF3B5C; background: rgba(255,59,92,.12); color: #FF3B5C; font: 600 11px var(--mono); letter-spacing: .06em; cursor: default; animation: rec-pulse 1.6s ease-in-out infinite; white-space: nowrap; }
+.rec-pill.paused { border-color: var(--amber); color: var(--amber); background: rgba(255,184,0,.12); }
+.rec-pill:hover { background: rgba(255,59,92,.22); }
+@keyframes rec-pulse { 50% { box-shadow: 0 0 0 3px rgba(255,59,92,.18); } }
+.rec-dot { width: 7px; height: 7px; border-radius: 50%; background: #FF3B5C; flex: none; box-shadow: 0 0 6px #FF3B5C; animation: rec-pulse 1.6s ease-in-out infinite; }
+.rastro-live { border: 1px solid rgba(255,59,92,.5); background: rgba(255,59,92,.06); border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+.rec-title { font: 600 13px var(--mono); color: #FF3B5C; }
+.setting.danger-zone { border: 1px solid rgba(255,59,92,.45); border-radius: 8px; background: rgba(255,59,92,.05); }

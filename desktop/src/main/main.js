@@ -457,6 +457,8 @@ if (!app.requestSingleInstanceLock()) {
       return null;
     }),
     rastroDelete: (id) => rastro.deleteCapture(id),
+    rastroResume: (id) => rastro.control.resume(id).catch((e) => toast(e.message)),
+    rastroDrop: (id) => rastro.control.drop(id).catch((e) => toast(e.message)),
     rastroWipe: () => rastro.wipe(),
     rastroExportHar: (id) => {
       const r = rastro.exportHar(id, !!store.settings.rastroShowSecrets);
