@@ -10,7 +10,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "dist:win": "electron-builder --win portable --x64 && node build/make-installer.js"
+    "dist:win": "electron-builder --win portable --x64 && node build/make-installer.js",
+    "test:e2e": "electron test/e2e/app"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "2.20.3",
@@ -36,7 +37,8 @@
       "build/icon.ico",
       "build/icon.png",
       "package.json",
-      "!**/*.map"
+      "!**/*.map",
+      "!test/**/*"
     ],
     "electronLanguages": [
       "es",

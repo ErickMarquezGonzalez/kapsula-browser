@@ -27,6 +27,15 @@ const DEFAULT_SETTINGS = {
   mcpAgentContainerId: '',
   mcpContainers: [],
   mcpAllowEval: false,
+  // Rastro (grabador de tráfico para agentes)
+  rastroEnabled: false,
+  rastroHosts: ['localhost', '127.0.0.1'],
+  rastroAnyHost: false,
+  rastroRedactCards: true,
+  rastroShowSecrets: false,
+  rastroIntercept: true,
+  rastroMaxExchanges: 10000,
+  rastroMaxMB: 512,
 };
 
 const MAX_HISTORY = 20000;
