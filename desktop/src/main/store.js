@@ -35,6 +35,10 @@ const DEFAULT_SETTINGS = {
   checkUpdates: false,
   lastUpdateCheck: 0,
   // Rastro (grabador de tráfico para agentes)
+  spaces: [{ id: 'principal', name: 'Principal', color: '#39FF14', containerId: null }],
+  currentSpace: 'principal',
+  verticalTabs: false,
+  sideTabsWidth: 240,
   rastroEnabled: false,
   rastroHosts: ['localhost', '127.0.0.1'],
   rastroAnyHost: false,
@@ -199,6 +203,48 @@ class Store extends EventEmitter {
     if (i < 0 || j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
     this.save('containers');
+  }
+
+  // ------------------------------------------------------------------ espacios
+  get spaces() {
+    const list = this.data.settings.spaces;
+    return Array.isArray(list) && list.length ? list : DEFAULT_SETTINGS.spaces;
+  }
+
+  space(id) {
+    return this.spaces.find((x) => x.id === id) || null;
+  }
+
+  createSpace(name, color, containerId = null) {
+    const sp = { id: newId(), name: String(name || '').trim().slice(0, 40) || 'Espacio', color: color || '#00E5FF', containerId: this.container(containerId) ? containerId : null };
+    this.setSetting('spaces', [...this.spaces, sp]);
+    return sp;
+  }
+
+  updateSpace(id, patch) {
+    const list = this.spaces.map((x) => ({ ...x }));
+    const sp = list.find((x) => x.id === id);
+    if (!sp) return null;
+    if (patch.name != null) sp.name = String(patch.name).trim().slice(0, 40) || sp.name;
+    if (patch.color) sp.color = patch.color;
+    if ('containerId' in patch) sp.containerId = this.container(patch.containerId) ? patch.containerId : null;
+    this.setSetting('spaces', list);
+    return sp;
+  }
+
+  deleteSpace(id) {
+    if (this.spaces.length < 2) return false;
+    this.setSetting('spaces', this.spaces.filter((x) => x.id !== id));
+    return true;
+  }
+
+  moveSpace(id, delta) {
+    const list = [...this.spaces];
+    const i = list.findIndex((x) => x.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    this.setSetting('spaces', list);
   }
 
   // ------------------------------------------------------------------ reglas
