@@ -13,6 +13,8 @@ const { Cleaner } = require('./cleaner');
 const { ScriptManager, TEMPLATE: SCRIPT_TEMPLATE } = require('./scripts');
 const { McpBridge } = require('./mcp');
 const updates = require('./updates');
+const identity = require('./identity');
+const backup = require('./backup');
 const { Rastro } = require('./rastro');
 const { SEARCH_ENGINES, host, baseDomain, isHttp } = require('./urls');
 const { ENGINE_CREDIT } = require('./filter-catalog');
@@ -71,6 +73,8 @@ if (process.argv.includes('--mcp-stdio')) {
     Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
     store = new Store(path.join(app.getPath('userData'), 'data'));
     store.seedContainersIfNeeded();
+    // Contenedores temporales de la sesión anterior: se borran (sus datos los quita cleanupOrphans).
+    for (const c of store.temporaryContainers) store.deleteContainer(c.id);
 
     const bounds = store.read('window', null);
     win = new BrowserWindow({
@@ -123,6 +127,13 @@ if (process.argv.includes('--mcp-stdio')) {
     tabs.rastroStatus = () => (rastro.recording ? rastro.status() : null);
 
     tabs.on('state', (s) => send('tabs', s));
+    tabs.on('temporary-empty', (cid) => {
+      if (store.container(cid)?.temporary) cleaner.deleteContainer(cid).catch((e) => console.error(e));
+    });
+    store.on('container-updated', (c) => {
+      sessions.applyContainer(c);
+      tabs.containerUpdated(c);
+    });
     tabs.on('external-request', (r) => send('external-request', r));
     tabs.on('save-page', (id) => savePage(id));
     store.on('change', (key) => {
@@ -174,6 +185,14 @@ if (process.argv.includes('--mcp-stdio')) {
   }
 
   app.on('window-all-closed', () => app.quit());
+  // Proxy con usuario y contraseña: se responden con los datos del contenedor dueño de la sesión.
+  app.on('login', (event, wc, _details, authInfo, callback) => {
+    if (!authInfo.isProxy || !sessions) return;
+    const cred = sessions.proxyCredentials(wc?.session);
+    if (!cred) return;
+    event.preventDefault();
+    callback(cred.user, cred.pass);
+  });
   app.on('before-quit', () => {
     if (mcp) {
       mcp.stop();
@@ -226,6 +245,7 @@ if (process.argv.includes('--mcp-stdio')) {
       if (k === 'b') return act(() => send('open-panel', 'bookmarks'));
       return false;
     }
+    if (ctrl && input.alt && !input.shift && k === 't') return act(() => api.newTemporaryTab());
     if (ctrl && !input.alt) {
       if (k === 't') return act(() => send('new-tab', null));
       if (k === 'w' || k === 'f4') return act(() => id && tabs.close(id));
@@ -352,7 +372,53 @@ if (process.argv.includes('--mcp-stdio')) {
     openDownloadsFolder: () => shell.openPath(app.getPath('downloads')),
 
     // contenedores y reglas
-    createContainer: (name, color, icon) => store.createContainer(name, color, icon),
+    createContainer: (name, color, icon, extra) => store.createContainer(name, color, icon, extra || {}),
+    containerOptions: () => ({
+      ua: Object.entries(identity.UA_PRESETS).map(([key, p]) => ({ key, label: p.label })),
+      langs: identity.LANGS,
+      timezones: identity.TIMEZONES,
+      presets: identity.ISOLATION_PRESETS.map((p) => ({ ...p, active: store.containers.some((c) => c.preset === p.key) })),
+    }),
+    checkProxy: (text) => {
+      const p = identity.parseProxy(text);
+      return p ? { ok: true, label: p.label, auth: !!p.user } : { ok: false };
+    },
+    applyIsolationPreset: (key) => {
+      const p = identity.ISOLATION_PRESETS.find((x) => x.key === key);
+      if (!p) return null;
+      let c = store.containers.find((x) => x.preset === key);
+      if (!c) c = store.createContainer(p.name, p.color, p.icon, { isolated: true, preset: key });
+      else store.updateContainer(c.id, { isolated: true });
+      for (const d of p.domains) store.setRule(d, c.id, true);
+      toast(`«${c.name}» aislado: ${p.domains.length} sitios`);
+      return c.id;
+    },
+    newTemporaryTab: (url) => {
+      const n = store.containers.filter((c) => c.temporary).length + 1;
+      const colors = ['#FF6D00', '#FFEA00', '#1DE9B6', '#7C4DFF', '#FF3B5C', '#2979FF'];
+      const c = store.createContainer(`Temporal ${n}`, colors[(n - 1) % colors.length], 'timer', { temporary: true });
+      return tabs.openTab({ url: url || '', containerId: c.id, applyRules: false }).id;
+    },
+    exportBackup: async (sections) => {
+      const date = new Date().toISOString().slice(0, 10);
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), `kapsula-respaldo-${date}.json`), filters: [{ name: 'Respaldo de Kapsula', extensions: ['json'] }] });
+      if (r.canceled || !r.filePath) return null;
+      fs.writeFileSync(r.filePath, JSON.stringify(backup.exportData(store, scripts, sections), null, 2));
+      toast('Respaldo guardado');
+      return r.filePath;
+    },
+    importBackup: async (sections) => {
+      const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Respaldo de Kapsula', extensions: ['json'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      try {
+        const n = backup.importData(store, scripts, JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')), sections);
+        toast(`Importado: ${n.containers} contenedores, ${n.rules} reglas, ${n.bookmarks} favoritos, ${n.scripts} scripts, ${n.settings} ajustes`);
+        return n;
+      } catch (e) {
+        toast(e.message);
+        return null;
+      }
+    },
     updateContainer: (id, patch) => store.updateContainer(id, patch),
     deleteContainer: (id) => cleaner.deleteContainer(id),
     moveContainer: (id, d) => store.moveContainer(id, d),

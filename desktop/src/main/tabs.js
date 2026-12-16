@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { WebContentsView, Menu, clipboard, shell } = require('electron');
 const { toUrl, host, baseDomain, sameSite, isHttp, searchUrl, SEARCH_ENGINES } = require('./urls');
+const identity = require('./identity');
+const cdp = require('./cdp');
 
 const MAX_CLOSED = 25;
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
@@ -120,8 +122,9 @@ class TabManager extends EventEmitter {
 
   persist() {
     if (!this.store.settings.restoreTabs) return this.store.saveTabs([], 0);
-    const saved = this.tabs.filter((t) => !t.private).map((t) => ({ url: t.url, title: t.title, containerId: t.containerId }));
-    const sel = this.tabs.filter((t) => !t.private).findIndex((t) => t.id === this.selectedId);
+    const keep = this.tabs.filter((t) => !t.private && !this.store.container(t.containerId)?.temporary);
+    const saved = keep.map((t) => ({ url: t.url, title: t.title, containerId: t.containerId }));
+    const sel = keep.findIndex((t) => t.id === this.selectedId);
     this.store.saveTabs(saved, Math.max(0, sel));
   }
 
@@ -156,14 +159,84 @@ class TabManager extends EventEmitter {
     view.setBackgroundColor('#FFFFFF');
     tab.view = view;
     this.wire(tab, view);
+    this.applyIdentity(tab);
     this.emit('view-created', tab, view.webContents);
     return view;
+  }
+
+  /** Carga una URL cuando la identidad del contenedor (zona horaria, idioma…) ya está aplicada. */
+  loadIn(tab, url) {
+    const wc = tab.view?.webContents;
+    if (!wc) return;
+    const go = () => {
+      if (wc.isDestroyed()) return;
+      if (tab.blankFirst) {
+        // about:blank solo sirvió para aplicar la identidad: que no quede en el historial.
+        tab.blankFirst = false;
+        wc.once('did-navigate', () => {
+          try {
+            wc.navigationHistory.clear();
+          } catch {
+            /* sin navigationHistory */
+          }
+        });
+      }
+      wc.loadURL(url).catch(() => {});
+    };
+    if (tab.identityReady) tab.identityReady.then(go, go);
+    else go();
+  }
+
+  /** Aplica por CDP la identidad del contenedor para que el JavaScript vea lo mismo que los encabezados. */
+  applyIdentity(tab) {
+    const wc = tab.view?.webContents;
+    if (!wc || wc.isDestroyed() || tab.private) return;
+    const id = identity.identityOf(this.store.container(tab.containerId));
+    if (!id && !tab.identityOn) return;
+    const send = (m, p) => wc.debugger.sendCommand(m, p).catch(() => {});
+    try {
+      if (id) {
+        cdp.acquire(wc, 'identity');
+        tab.identityOn = true;
+        const cmds = identity.cdpCommands(id, this.sessions.defaultUa);
+        if (!id.tz) cmds.push(['Emulation.setTimezoneOverride', { timezoneId: '' }]);
+        if (!id.lang) cmds.push(['Emulation.setLocaleOverride', {}]);
+        if (!id.ua && !id.lang) cmds.push(['Emulation.setUserAgentOverride', { userAgent: '' }]);
+        const apply = () => Promise.all(cmds.map(([m, p]) => send(m, p)));
+        // Una pestaña sin página no atiende al protocolo de depuración: primero about:blank.
+        if (!wc.getURL() && !wc.isLoading()) {
+          tab.blankFirst = true;
+          tab.identityReady = wc.loadURL('about:blank').catch(() => {}).then(apply);
+        } else tab.identityReady = apply();
+      } else {
+        tab.identityOn = false;
+        tab.identityReady = Promise.all([
+          send('Emulation.setTimezoneOverride', { timezoneId: '' }),
+          send('Emulation.setLocaleOverride', {}),
+          send('Emulation.setUserAgentOverride', { userAgent: '' }),
+        ]).finally(() => cdp.release(wc, 'identity'));
+      }
+    } catch (e) {
+      console.error('identidad', e.message);
+      tab.identityReady = null;
+    }
+  }
+
+  /** Tras editar un contenedor: aplica la identidad nueva a sus pestañas abiertas. */
+  containerUpdated(c) {
+    const ua = identity.identityOf(c)?.ua || this.sessions.defaultUa;
+    for (const t of this.tabs) {
+      if (t.containerId !== c.id || !t.view || t.view.webContents.isDestroyed()) continue;
+      t.view.webContents.setUserAgent(ua); // el de la sesión solo vale para pestañas nuevas
+      this.applyIdentity(t);
+    }
+    this.changed();
   }
 
   ensureView(tab) {
     if (tab.view && !tab.view.webContents.isDestroyed()) return tab.view;
     this.createView(tab);
-    if (tab.url) tab.view.webContents.loadURL(tab.url).catch(() => {});
+    if (tab.url) this.loadIn(tab, tab.url);
     return tab.view;
   }
 
@@ -239,7 +312,7 @@ class TabManager extends EventEmitter {
     if (url) {
       this.createView(tab);
       tab.loading = true;
-      tab.view.webContents.loadURL(url).catch(() => {});
+      this.loadIn(tab, url);
     }
     if (select) this.select(tab.id);
     this.changed();
@@ -283,7 +356,8 @@ class TabManager extends EventEmitter {
     const i = this.tabs.findIndex((t) => t.id === id);
     if (i < 0) return;
     const tab = this.tabs[i];
-    if (!tab.private && tab.url) {
+    const temp = this.store.container(tab.containerId)?.temporary;
+    if (!tab.private && !temp && tab.url) {
       this.closed.push({ url: tab.url, containerId: tab.containerId });
       if (this.closed.length > MAX_CLOSED) this.closed.shift();
     }
@@ -297,6 +371,7 @@ class TabManager extends EventEmitter {
       if (next) this.select(next.id);
     }
     if (tab.private && !this.tabs.some((t) => t.private)) this.sessions.endPrivateSession();
+    if (temp && !this.tabs.some((t) => t.containerId === tab.containerId)) this.emit('temporary-empty', tab.containerId);
     if (!this.tabs.length) this.openTab({});
     this.layout();
     this.changed();
@@ -366,6 +441,13 @@ class TabManager extends EventEmitter {
           return;
         }
       }
+      const c = this.store.container(tab.containerId);
+      if (!rc && c?.isolated && !this.store.belongsTo(host(url), c.id)) {
+        if (tab.isBlank) {
+          this.destroyView(tab);
+          tab.containerId = null;
+        } else return this.openTab({ url, containerId: null, after: tab, applyRules: false });
+      }
     }
     this.load(tab, url);
   }
@@ -376,7 +458,7 @@ class TabManager extends EventEmitter {
     tab.blockedNav = null;
     tab.loading = true;
     const view = tab.view && !tab.view.webContents.isDestroyed() ? tab.view : this.createView(tab);
-    view.webContents.loadURL(url).catch(() => {});
+    this.loadIn(tab, url);
     this.layout();
     if (tab.id === this.selectedId) view.webContents.focus();
     this.changed();
@@ -776,6 +858,14 @@ class TabManager extends EventEmitter {
       event.preventDefault();
       this.openTab({ url, containerId: rc, after: tab, applyRules: false });
       if (redirect && !tab.view?.webContents.navigationHistory.canGoBack() && tab.view?.webContents.getURL() === '') this.close(tab.id);
+      return;
+    }
+    // Contenedor aislado: lo que no es de sus sitios sale a una pestaña sin contenedor (o al de su regla).
+    // Las redirecciones se quedan, para no romper inicios de sesión que pasan por otro dominio.
+    const c = this.store.container(tab.containerId);
+    if (c?.isolated && !rc && !redirect && !this.store.belongsTo(host(url), c.id)) {
+      event.preventDefault();
+      this.openTab({ url, containerId: null, after: tab, applyRules: false });
     }
   }
 

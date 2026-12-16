@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { app, session } = require('electron');
 const { host, baseDomain, isHttp } = require('./urls');
+const identity = require('./identity');
 
 const DEFAULT_PARTITION = 'persist:kapsula';
 const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
@@ -33,7 +34,7 @@ class Sessions {
     const ses = session.fromPartition(name);
     if (!this.configured.has(name)) {
       this.configured.add(name);
-      this.configure(ses, !!isPrivate);
+      this.configure(ses, !!isPrivate, isPrivate ? null : containerId || null);
     }
     return ses;
   }
@@ -44,8 +45,10 @@ class Sessions {
     return name && this.configured.has(name) ? session.fromPartition(name) : null;
   }
 
-  configure(ses, isPrivate) {
-    ses.setUserAgent(cleanUserAgent(ses.getUserAgent()));
+  configure(ses, isPrivate, containerId = null) {
+    this.defaultUa ||= cleanUserAgent(ses.getUserAgent());
+    identity.sessionOwners.set(ses, containerId);
+    this.applyContainerTo(ses, containerId ? this.store.container(containerId) : null);
     ses.setSpellCheckerLanguages(['es', 'es-MX', 'en-US'].filter((l) => ses.availableSpellCheckerLanguages.includes(l)));
     ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, '..', 'preload', 'page-preload.js') });
     this.adblock.setupSession(ses);
@@ -64,9 +67,12 @@ class Sessions {
 
     // Cookies de terceros bloqueadas: no se envían ni se guardan en peticiones a otro sitio.
     ses.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
-      if (details.resourceType === 'mainFrame' || !this.isThirdParty(details)) return callback({});
+      const id = containerId ? identity.identityOf(this.store.container(containerId)) : null;
+      const strip = details.resourceType !== 'mainFrame' && this.isThirdParty(details);
+      if (!strip && !id?.preset) return callback({});
       const headers = { ...details.requestHeaders };
-      for (const k of Object.keys(headers)) if (k.toLowerCase() === 'cookie') delete headers[k];
+      if (strip) for (const k of Object.keys(headers)) if (k.toLowerCase() === 'cookie') delete headers[k];
+      identity.rewriteHints(headers, id);
       callback({ requestHeaders: headers });
     });
 
@@ -95,6 +101,33 @@ class Sessions {
     ses.setDisplayMediaRequestHandler((_req, cb) => cb({}));
 
     ses.on('will-download', (_e, item, wc) => this.downloads.track(item, wc, isPrivate));
+  }
+
+  /** Identidad (User-Agent e idioma en los encabezados) y proxy de un contenedor. */
+  applyContainerTo(ses, c) {
+    const id = identity.identityOf(c);
+    const ua = id?.ua || this.defaultUa;
+    if (id?.lang) ses.setUserAgent(ua, identity.acceptLanguage(id.lang));
+    else ses.setUserAgent(ua);
+    const proxy = c ? identity.parseProxy(c.proxy, c.proxyBypass) : null;
+    const key = proxy ? JSON.stringify(proxy.config) : 'direct';
+    if (this.proxyKeys?.get(ses) === key) return;
+    (this.proxyKeys ||= new WeakMap()).set(ses, key);
+    ses.setProxy(proxy ? proxy.config : { mode: 'system' }).then(() => ses.closeAllConnections?.()).catch((e) => console.error('proxy', e));
+  }
+
+  /** Se llama al editar un contenedor: aplica los cambios a su sesión si ya existe. */
+  applyContainer(c) {
+    const ses = this.existing(c.id, false);
+    if (ses) this.applyContainerTo(ses, c);
+  }
+
+  /** Credenciales del proxy del contenedor dueño de la sesión (para el evento 'login'). */
+  proxyCredentials(ses) {
+    const cid = ses ? identity.sessionOwners.get(ses) : null;
+    const c = cid ? this.store.container(cid) : null;
+    const p = c ? identity.parseProxy(c.proxy, c.proxyBypass) : null;
+    return p && p.user ? { user: p.user, pass: p.pass } : null;
   }
 
   isThirdParty(details) {

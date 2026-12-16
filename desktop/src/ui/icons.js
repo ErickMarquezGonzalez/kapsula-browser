@@ -60,9 +60,10 @@ const ICONS = {
   games: 'M21 6H3c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4-3c-.83 0-1.5-.67-1.5-1.5S18.67 9 19.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
   music: 'M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z',
   heart: 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z',
+  timer: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-.43-.51-.9-.99-1.41-1.41l-1.42 1.42C16.07 4.74 14.12 4 12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9c0-2.12-.74-4.07-1.97-5.61zM12 20c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z',
   circle: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z',
 };
-const CONTAINER_ICONS = ['fingerprint', 'work', 'money', 'cart', 'vacation', 'gift', 'food', 'cafe', 'pet', 'tree', 'code', 'terminal', 'school', 'home', 'games', 'music', 'heart', 'shield', 'circle'];
+const CONTAINER_ICONS = ['fingerprint', 'work', 'money', 'cart', 'vacation', 'gift', 'food', 'cafe', 'pet', 'tree', 'code', 'terminal', 'school', 'home', 'games', 'music', 'heart', 'shield', 'timer', 'circle'];
 const CONTAINER_COLORS = ['#00E5FF', '#39FF14', '#FFB000', '#FF2BD6', '#FF3B5C', '#7C4DFF', '#2979FF', '#FFEA00', '#FF6D00', '#1DE9B6'];
 
 function icon(name, cls = 'i') {
