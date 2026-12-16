@@ -12,6 +12,7 @@ const { TabManager } = require('./tabs');
 const { Cleaner } = require('./cleaner');
 const { ScriptManager, TEMPLATE: SCRIPT_TEMPLATE } = require('./scripts');
 const { McpBridge } = require('./mcp');
+const updates = require('./updates');
 const { Rastro } = require('./rastro');
 const { SEARCH_ENGINES, host, baseDomain, isHttp } = require('./urls');
 const { ENGINE_CREDIT } = require('./filter-catalog');
@@ -25,7 +26,12 @@ if (process.platform === 'win32') app.setAppUserModelId('dev.nerdx.kapsula');
 app.commandLine.appendSwitch('disable-features', 'MediaRouter,OptimizationHints,AutofillServerCommunication,InterestFeedContentSuggestions,CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('disable-background-networking');
 
-if (!app.requestSingleInstanceLock()) {
+if (process.argv.includes('--mcp-stdio')) {
+  // Puente para clientes MCP por stdio: sin ventanas y sin abrir el perfil del navegador.
+  const userData = app.getPath('userData');
+  app.setPath('userData', path.join(app.getPath('temp'), 'kapsula-mcp-stdio'));
+  require('./mcp-stdio').run(userData, () => app.exit(0));
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let win = null;
@@ -104,7 +110,8 @@ if (!app.requestSingleInstanceLock()) {
     sessions.tabs = tabs;
     cleaner = new Cleaner({ store, sessions, tabs });
     scripts = new ScriptManager(store);
-    mcp = new McpBridge({ store, tabs, notify: send });
+    mcp = new McpBridge({ store, tabs, notify: send, dataDir: app.getPath('userData') });
+    mcp.attachDownloads(downloads);
     rastro = new Rastro({
       dir: path.join(app.getPath('userData'), 'rastro'),
       store,
@@ -148,13 +155,30 @@ if (!app.requestSingleInstanceLock()) {
     win.webContents.once('did-finish-load', () => {
       tabs.restore(pendingUrls.splice(0));
       mcp.apply().catch(() => {});
+      autoCheckUpdates();
       adblock.load().then(() => adblock.scheduleAutoUpdate()).catch((e) => adblock.setStatus('error', 'Error al cargar el motor: ' + e.message));
     });
   });
 
+  // Comprobación automática (solo si el usuario la activó): al iniciar y una vez al día.
+  function autoCheckUpdates() {
+    const run = () => {
+      if (!store.settings.checkUpdates || Date.now() - (store.settings.lastUpdateCheck || 0) < 20 * 3600 * 1000) return;
+      store.setSetting('lastUpdateCheck', Date.now());
+      updates.check(app.getVersion()).then((r) => {
+        if (r.available) send('update-available', r);
+      }).catch(() => {});
+    };
+    setTimeout(run, 15000);
+    setInterval(run, 3600 * 1000).unref();
+  }
+
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
-    if (mcp) mcp.stop();
+    if (mcp) {
+      mcp.stop();
+      mcp.history.flush();
+    }
     if (rastro) rastro.shutdown();
     if (tabs) tabs.persist();
     if (store) store.flush();
@@ -474,6 +498,25 @@ if (!app.requestSingleInstanceLock()) {
       require('fs').mkdirSync(rastro.dir, { recursive: true });
       shell.openPath(rastro.dir);
     },
+    agentAnswer: (id, ans) => mcp.answer(id, ans),
+    agentHistory: (opts) => mcp.history.list(opts),
+    agentHistoryShot: (id) => mcp.history.shotDataUrl(id),
+    agentHistoryClear: () => {
+      mcp.history.clear();
+      return true;
+    },
+    mcpChooseUploadDir: async () => {
+      const r = await dialog.showOpenDialog(win, { title: 'Carpeta que el agente puede subir a sitios web', properties: ['openDirectory', 'createDirectory'] });
+      if (r.canceled || !r.filePaths[0]) return store.settings.mcpUploadDir;
+      store.setSetting('mcpUploadDir', r.filePaths[0]);
+      return r.filePaths[0];
+    },
+    mcpOpenUploadDir: () => store.settings.mcpUploadDir && shell.openPath(store.settings.mcpUploadDir),
+    checkUpdates: async () => {
+      store.setSetting('lastUpdateCheck', Date.now());
+      return updates.check(app.getVersion());
+    },
+    openUpdatePage: (url) => tabs.openTab({ url: url && url.startsWith('https://github.com/') ? url : updates.PAGE }),
     mcpRegenerateToken: () => {
       mcp.regenerateToken();
       return mcp.clientConfig();
