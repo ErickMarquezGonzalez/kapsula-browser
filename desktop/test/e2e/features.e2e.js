@@ -569,6 +569,9 @@ async function runAgentControl(win) {
   check('sigue sin robar el foco', JSON.parse(await ui('JSON.stringify(S.tabs.selectedId)')) === userTab);
   await ui(`openPanel('settings')`);
   await sleep(400);
+  const groups = Number(await ui(`document.querySelectorAll('#page .settings-group').length`));
+  const updTxt = await ui(`[...document.querySelectorAll('#page .settings-group')].map((g) => g.textContent).find((t) => t.includes('actualizaciones')) || ''`);
+  check('Ajustes se dibuja completo (incluida la sección de actualizaciones)', groups > 5 && /Tienes la versión/.test(updTxt), `${groups} grupos · ${String(updTxt).slice(0, 120)}`);
   const sh2 = await tool('screenshot', { tab_id: bg });
   check('captura con un panel abierto', sh2.image && Buffer.from(sh2.image.data, 'base64').length > 2000, sh2.text.slice(0, 120));
   const shf = await tool('screenshot', { tab_id: bg, full_page: true });

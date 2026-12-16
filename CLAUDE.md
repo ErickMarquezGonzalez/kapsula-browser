@@ -200,7 +200,7 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
   todos los marcos (`framesInSubtree`, mundo principal, `el.click()`).
 - `wait_for` devuelve `{found, reason}` sin excepción (también gone/visible/url_includes); `wait_network_idle` cuenta
   peticiones del marco principal por CDP Network (ignora WebSocket/EventSource y las abiertas más de 15 s).
-- Pruebas: funciones e2e 130 (incluye todo lo anterior).
+- Pruebas: funciones e2e 131 (incluye todo lo anterior; 1.3.1 comprueba que Ajustes se dibuje).
 
 ## Actualización automática (1.3.0, pedido del usuario: no publicar a mano)
 - Publicar = subir la versión en `desktop/package.json` en `main`: el workflow crea el release `windows-v<v>` si no

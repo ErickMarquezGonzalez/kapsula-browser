@@ -1291,7 +1291,6 @@ function panelSettings() {
   const s = S.data.settings;
   const engine = h('select', { onchange: () => setS('searchEngine', engine.value) }, ...S.info.engines.map((e) => h('option', { value: e.id, selected: e.id === s.searchEngine }, e.label)));
   const custom = h('input', { type: 'text', value: s.customSearch, placeholder: 'https://buscador.com/?q=%s', style: { width: '320px' }, onchange: () => setS('customSearch', custom.value.trim()) });
-  const fmtDate = (t) => (t ? new Date(t).toLocaleString('es') : 'nunca');
   return panelShell('Ajustes', null,
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'búsqueda'),
       setting('Motor de búsqueda', 'Se usa al escribir texto que no es una dirección.', engine),
@@ -1955,6 +1954,8 @@ async function panelInterceptor() {
 }
 
 // ------------------------------------------------------------------ eventos
+const fmtDate = (t) => (t ? new Date(t).toLocaleString('es') : 'nunca');
+
 function updateText() {
   const u = S.updateState;
   const s = S.data.settings;
