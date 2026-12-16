@@ -53,6 +53,7 @@ class Tab {
       loading: this.loading,
       canBack: this.canBack,
       canForward: this.canForward,
+      rastro: !!this.rastro,
       blocked: this.blocked,
       error: this.error,
       blockedNav: this.blockedNav,
@@ -103,6 +104,7 @@ class TabManager extends EventEmitter {
       blockedPopup: this.blockedPopup,
       fullscreen: this.fullscreen,
       canReopenClosed: this.closed.length > 0,
+      rastro: this.rastroStatus ? this.rastroStatus() : null,
     };
   }
 
@@ -153,6 +155,7 @@ class TabManager extends EventEmitter {
     view.setBackgroundColor('#FFFFFF');
     tab.view = view;
     this.wire(tab, view);
+    this.emit('view-created', tab, view.webContents);
     return view;
   }
 
@@ -476,6 +479,14 @@ class TabManager extends EventEmitter {
   checkDocumentBlocked(wcId, url, referrer) {
     const t = this.byWc.get(wcId);
     if (!t || t.pending) return false;
+    const guard = this.navGuard?.(t, url);
+    if (guard) {
+      t.error = { code: -20, desc: guard, url };
+      t.loading = false;
+      this.layout();
+      this.changed();
+      return true;
+    }
     const h = host(url);
     if (!h || t.proceedHosts.has(h)) return false;
     if (!this.adblock.isDocumentBlocked(url, t.pageUrl || referrer)) return false;

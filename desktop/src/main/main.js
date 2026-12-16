@@ -12,6 +12,7 @@ const { TabManager } = require('./tabs');
 const { Cleaner } = require('./cleaner');
 const { ScriptManager, TEMPLATE: SCRIPT_TEMPLATE } = require('./scripts');
 const { McpBridge } = require('./mcp');
+const { Rastro } = require('./rastro');
 const { SEARCH_ENGINES, host, baseDomain, isHttp } = require('./urls');
 const { ENGINE_CREDIT } = require('./filter-catalog');
 
@@ -36,6 +37,7 @@ if (!app.requestSingleInstanceLock()) {
   let cleaner = null;
   let scripts = null;
   let mcp = null;
+  let rastro = null;
   const pendingUrls = urlsFromArgv(process.argv);
 
   const send = (channel, payload) => {
@@ -103,6 +105,15 @@ if (!app.requestSingleInstanceLock()) {
     cleaner = new Cleaner({ store, sessions, tabs });
     scripts = new ScriptManager(store);
     mcp = new McpBridge({ store, tabs, notify: send });
+    rastro = new Rastro({
+      dir: path.join(app.getPath('userData'), 'rastro'),
+      store,
+      tabs,
+      canUse: (t) => !!store.settings.mcpEnabled && mcp.canUse(t),
+      notify: send,
+    });
+    mcp.rastro = rastro;
+    tabs.rastroStatus = () => (rastro.recording ? rastro.status() : null);
 
     tabs.on('state', (s) => send('tabs', s));
     tabs.on('external-request', (r) => send('external-request', r));
@@ -144,6 +155,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
     if (mcp) mcp.stop();
+    if (rastro) rastro.shutdown();
     if (tabs) tabs.persist();
     if (store) store.flush();
   });
@@ -418,8 +430,47 @@ if (!app.requestSingleInstanceLock()) {
     mcpStatus: () => ({ ...mcp.status, ...(store.settings.mcpEnabled ? mcp.clientConfig() : {}) }),
     mcpSet: async (patch) => {
       for (const [k, v] of Object.entries(patch || {})) if (k.startsWith('mcp')) store.setSetting(k, v);
+      if (!store.settings.mcpEnabled && rastro.recording) await rastro.stop().catch(() => {});
       await mcp.apply();
       return { ...mcp.status, ...(store.settings.mcpEnabled ? mcp.clientConfig() : {}) };
+    },
+    // Rastro (grabador de tráfico)
+    rastroStatus: () => ({ ...rastro.status(), enabled: rastro.enabled, dir: rastro.dir }),
+    rastroSet: async (patch) => {
+      for (const [k, v] of Object.entries(patch || {})) if (k.startsWith('rastro')) store.setSetting(k, v);
+      if (!store.settings.rastroEnabled && rastro.recording) await rastro.stop().catch(() => {});
+      return { ...rastro.status(), enabled: rastro.enabled };
+    },
+    rastroFullControl: (on) => {
+      store.setSetting('rastroAnyHost', !!on);
+      store.setSetting('rastroShowSecrets', !!on);
+      store.setSetting('rastroRedactCards', !on);
+      store.setSetting('rastroIntercept', true);
+    },
+    rastroCaptures: () => (rastro.enabled || require('fs').existsSync(path.join(rastro.dir, 'rastro.db')) ? rastro.captures() : []),
+    rastroStart: (name) => rastro.start({ name }).catch((e) => {
+      toast(e.message);
+      return null;
+    }),
+    rastroStop: () => rastro.stop().catch((e) => {
+      toast(e.message);
+      return null;
+    }),
+    rastroDelete: (id) => rastro.deleteCapture(id),
+    rastroWipe: () => rastro.wipe(),
+    rastroExportHar: (id) => {
+      const r = rastro.exportHar(id, !!store.settings.rastroShowSecrets);
+      shell.showItemInFolder(r.path);
+      return r;
+    },
+    rastroReport: (id) => {
+      const r = rastro.exportReport(id);
+      shell.openPath(r.path);
+      return r.path;
+    },
+    rastroOpenFolder: () => {
+      require('fs').mkdirSync(rastro.dir, { recursive: true });
+      shell.openPath(rastro.dir);
     },
     mcpRegenerateToken: () => {
       mcp.regenerateToken();
