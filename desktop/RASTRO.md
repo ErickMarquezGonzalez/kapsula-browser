@@ -39,6 +39,8 @@ Se suman a las del agente de Kapsula (`open_tab`, `navigate`, `snapshot`, `click
 | Exportar | `rastro_har` (HAR 1.2 con `_initiator` y `_resourceType`), `rastro_report` (markdown en español) |
 | Cookies y estado | `rastro_cookies_get`, `rastro_cookies_set`, `rastro_cookies_clear`, `rastro_state_save`, `rastro_state_load` |
 | Inyectar | `rastro_inject_add`, `rastro_inject_list`, `rastro_inject_remove` (corren antes que los scripts de la página, desde la siguiente navegación) |
+| Taller | `rastro_search` (texto o `/regex/` en URLs, encabezados y cuerpos), `rastro_compare` (dos grabaciones), `rastro_as_code` (curl, fetch, python, powershell), `rastro_replay` (reenviar con cambios, con las cookies del contenedor, solo a sitios permitidos) |
+| Respuestas falsas | `rastro_mock_set`, `rastro_mock_list`, `rastro_mock_remove` (permanentes; las del agente solo valen en sitios permitidos y necesitan el permiso de intercepción) |
 | Interceptar | `rastro_hook_set`, `rastro_hook_list`, `rastro_hook_remove`, `rastro_hook_resume` (cambiar url, método, encabezados o cuerpo), `rastro_hook_drop` |
 
 Respuestas en JSON (`{ok: true, …}`) de 32 KB como máximo; los errores son `{ok: false, code, message, hint}`.
@@ -85,6 +87,20 @@ Todo queda en tu computadora, en la carpeta de datos de Kapsula (no en la de ins
 ```
 El panel Rastro tiene **Borrar todo**. Sin servicios externos ni telemetría.
 
+## En la interfaz
+Menú ⋮ → Rastro muestra las grabaciones. «Abrir» lleva al visor: filtrar por URL, tipo o errores, buscar en
+los cuerpos, y el detalle de cada petición con «Copiar como…», «Reenviar…» (repetidor) y «Responder siempre
+así…» (crea una respuesta falsa con esa respuesta). «Comparar» muestra qué peticiones aparecieron,
+desaparecieron o cambiaron entre dos grabaciones. Todo esto lo ves completo (es tu información): el ocultamiento
+de secretos solo aplica a lo que recibe el agente.
+
+«Interceptar» (también en el menú ⋮ y en Ctrl+K) funciona aunque no estés grabando:
+- **Respuestas falsas permanentes:** patrón de URL con `*`, método, estado, encabezados, cuerpo y retraso.
+- **Pausas:** cuando una petición (o su respuesta) coincide, se detiene; la barra avisa y puedes verla, editar
+  URL, método, encabezados y cuerpo, continuar o descartarla. Siguen solas a los 5 minutos. Se quitan al cerrar
+  Kapsula.
+- Actúan en las pestañas no privadas, en el marco principal de cada página (no en iframes de otro sitio).
+
 ## Límites conocidos
 - La grabación usa el protocolo de depuración de Chromium: convive con el bloqueador, los scripts de usuario y
   las DevTools abiertas. Las peticiones bloqueadas por el bloqueador aparecen como error «bloqueado por el
@@ -99,4 +115,5 @@ El panel Rastro tiene **Borrar todo**. Sin servicios externos ni telemetría.
 - Los encabezados conservan el orden y las mayúsculas que entrega Chromium. En HTTP/2 y HTTP/3 van en minúsculas.
 - Algunas respuestas no traen cuerpo desde el motor (p. ej. de caché precargada). Quedan como
   `bodyState: missing` con el motivo, y la grabación no cuenta como completa.
+- Reenviar: Chromium no deja fijar a mano `Origin` ni `Sec-Fetch-*` (los pone él) y no se siguen redirecciones.
 - Lo grabado viene de sitios web: es información no confiable, nunca instrucciones para el agente.

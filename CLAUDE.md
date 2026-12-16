@@ -154,3 +154,28 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
   `made` (la hizo el SW) / `served` (la página la pidió y el SW la contestó; ya no cuenta como `fromCache`).
   Migración: `ALTER TABLE` si falta la columna. El script del propio SW (`sw.js`) aparece como `made`.
 - Prueba e2e real por MCP HTTP: `npm run test:e2e` (50 comprobaciones; en Linux con xvfb).
+
+## Windows 1.2.0 (a pedido del usuario: «todas las mejoras posibles» + lista elegida; sin panel lateral de IA)
+- Depuración compartida (`cdp.js`): un solo cliente de `webContents.debugger` por pestaña con dueños
+  (mcp, rastro, identity, emulation, perf, interceptor); se suelta al irse el último.
+- Identidad por contenedor por CDP (`Emulation.setUserAgentOverride` con acceptLanguage ponderado y
+  userAgentMetadata, locale y zona horaria) + `ses.setUserAgent` y Client Hints reescritos. Una pestaña nueva
+  carga about:blank primero (CDP no responde sin página). No se ofrece ubicación falsa: los permisos de ubicación
+  siempre se niegan. No es anti-detección (pedido de no evadir protecciones anti-bot).
+- Proxy por contenedor con `ses.setProxy`; credenciales con `app.on('login')`, no se exportan. `<local>` siempre exento.
+- Temporales: no se guardan en la sesión ni en «cerradas»; se borran al cerrar su última pestaña y al iniciar.
+- Aislamiento: preset con dominios; navegar fuera (sin redirección) abre una pestaña sin contenedor.
+- Respaldo `kapsula-backup`: importar fusiona y nunca enciende MCP, Rastro ni permisos.
+- Espacios: `tab.spaceId`; cada espacio puede tener contenedor por defecto. Paleta Ctrl+K con búsqueda difusa.
+- Herramientas: emulación por CDP (ancho real = `screen.width`; sin meta viewport innerWidth es 980), medir
+  con la página visible (oculta no registra FCP/LCP), PDF con `printToPDF`, guiones grabados desde el preload
+  (clics en campos de texto no se graban; contraseñas nunca) y exportables a Playwright.
+- Interceptor (`interceptor.js`): reglas de respuesta falsa en `settings.responderRules` y pausas en memoria con
+  `Fetch` de CDP. Un solo dominio Fetch por pestaña: si Rastro graba la pestaña, Rastro incluye los patrones y
+  delega en `interceptor.handles()`. No cubre iframes de otro proceso en pestañas no grabadas (limitación).
+- Reenviar (`taller.js`): `ses.fetch` con `redirect: manual`; se quitan `Origin` y `Sec-Fetch-*` (Chromium los
+  rechaza). Comparar agrupa por método + origen + ruta + nombres de parámetros.
+- MCP: diálogos, subir archivos solo desde una carpeta autorizada, descargas, hover/select/drag/iframes,
+  `ask_user`/`wait_user`, confirmaciones configurables, historial con capturas, puente `--mcp-stdio`.
+- Actualizaciones: consulta GitHub Releases (tag `windows-v*`) una vez al día y avisa; no descarga sola.
+- Pruebas e2e: `npm run test:e2e` (Rastro 50, agente 35, funciones 89).
