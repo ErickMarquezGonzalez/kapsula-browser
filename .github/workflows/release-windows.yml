@@ -1,0 +1,75 @@
+# Compila Kapsula para Windows en una máquina Windows de GitHub y sube el instalador y el portable a Releases.
+# Uso: crear un tag "windows-v<versión>" (por ejemplo windows-v1.1.2) cuya versión coincida con desktop/package.json.
+# También se puede lanzar a mano (Actions → "Kapsula para Windows" → Run workflow) para solo compilar.
+name: Kapsula para Windows
+
+on:
+  push:
+    tags: ['windows-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Versión del tag igual a package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          want="${GITHUB_REF_NAME#windows-v}"
+          have="$(node -p "require('./package.json').version")"
+          if [ "$want" != "$have" ]; then
+            echo "::error::El tag dice $want pero desktop/package.json dice $have"
+            exit 1
+          fi
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Pruebas unitarias
+        run: npm test
+
+      - name: Prueba de punta a punta de Rastro
+        run: npm run test:e2e
+        timeout-minutes: 10
+
+      - name: Compilar (portable + instalador)
+        run: |
+          npx electron-builder --win portable --x64 --publish never
+          node build/make-installer.js
+
+      - name: Guardar los ejecutables en la ejecución
+        uses: actions/upload-artifact@v4
+        with:
+          name: kapsula-windows
+          path: |
+            desktop/dist/Kapsula-Setup-*.exe
+            desktop/dist/Kapsula-*-portable.exe
+
+      - name: Publicar en Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#windows-v}"
+          files=(dist/Kapsula-Setup-$v.exe dist/Kapsula-$v-portable.exe)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --title "Kapsula $v para Windows" --notes-file ../.github/release-notes-windows.md --latest
+          fi
