@@ -45,7 +45,7 @@ const proxy = http.createServer((req, res) => {
 proxy.listen(PROXY_PORT, '127.0.0.1');
 
 app.on('browser-window-created', (_, win) => {
-  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
+  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).then(() => runUi(win)).then(() => shots(win)).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
     const fails = results.filter((r) => !r[1]);
     log(`RESULTADO: ${results.length - fails.length}/${results.length} OK`);
     process.exitCode = fails.length ? 1 : 0;
@@ -168,4 +168,77 @@ async function run(win) {
   st = await state();
   const outTab = st.tabs.find((t) => t.url.startsWith(`http://otro.test:${PORT}/eco`) && t.id !== isoTab.id && t.containerId === null);
   check('enlace a otro sitio sale del contenedor aislado', !!outTab && st.tabs.find((t) => t.id === isoTab.id)?.url.includes('/enlaces'));
+}
+
+// ------------------------------------------------------------------ interfaz: espacios, verticales, paleta
+async function runUi(win) {
+  const ui = (c) => win.webContents.executeJavaScript(c);
+  const call = (m, ...a) => ui(`kapsula.call(${JSON.stringify(m)}, ...${JSON.stringify(a)})`);
+  const state = async () => JSON.parse(await ui('JSON.stringify(S.tabs)'));
+  const startSpace = (await state()).currentSpace;
+  const before = (await state()).tabs.length;
+  const work = await call('createContainer', 'Trabajo2', '#FFB000', 'work', {});
+  const sp = await call('createSpace', 'Proyecto', '#FF2BD6', work.id);
+  await sleep(500);
+  let st = await state();
+  check('crear un espacio cambia a él con una pestaña nueva', st.currentSpace === sp.id && st.tabs.filter((t) => t.spaceId === sp.id).length === 1, st.currentSpace);
+  const first = st.tabs.find((t) => t.spaceId === sp.id);
+  check('la pestaña nueva del espacio usa su contenedor', first.containerId === work.id);
+  await call('newTab', {});
+  await sleep(300);
+  st = await state();
+  check('nueva pestaña en el espacio usa su contenedor', st.tabs.filter((t) => t.spaceId === sp.id && t.containerId === work.id).length === 2);
+  const visible = await ui('visibleTabs().length');
+  check('la barra muestra solo las pestañas del espacio', visible === 2, visible);
+  await call('switchSpace', startSpace);
+  await sleep(300);
+  st = await state();
+  check('volver al espacio anterior', st.currentSpace === startSpace && st.tabs.find((t) => t.id === st.selectedId).spaceId === startSpace);
+  check('las pestañas de los dos espacios siguen abiertas', st.tabs.length === before + 2);
+  await call('moveToSpace', st.selectedId, sp.id);
+  await sleep(300);
+  st = await state();
+  check('mover la pestaña actual a otro espacio', st.tabs.filter((t) => t.spaceId === sp.id).length === 3 && st.currentSpace === startSpace);
+  await call('deleteSpace', sp.id);
+  await sleep(400);
+  st = await state();
+  check('borrar el espacio conserva sus pestañas', st.tabs.every((t) => t.spaceId === startSpace) && st.tabs.length >= before + 2);
+  // pestañas verticales
+  await call('setSetting', 'verticalTabs', true);
+  await sleep(500);
+  const vert = await ui(`JSON.stringify({ side: !$('#sidetabs').hidden, n: $('#sidelist').children.length, top: $('#tabstrip').children.length, x: $('#content').getBoundingClientRect().left })`).then(JSON.parse);
+  check('pestañas verticales a la izquierda', vert.side && vert.n > 0 && vert.top === 0 && vert.x >= 160, JSON.stringify(vert));
+  // paleta
+  await ui(`openPalette()`);
+  await sleep(200);
+  await ui(`(() => { const i = document.querySelector('.palette-box input'); i.value = 'privada'; i.dispatchEvent(new Event('input')); })()`);
+  await sleep(100);
+  const firstItem = await ui(`document.querySelector('.palette-item.sel .t').textContent`);
+  check('la paleta encuentra comandos', /privada/i.test(firstItem), firstItem);
+  await ui(`document.querySelector('.palette-box input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))`);
+  await sleep(500);
+  st = await state();
+  check('Enter ejecuta el comando', st.tabs.find((t) => t.id === st.selectedId)?.private === true);
+  globalThis.__shot = async (name) => fs.writeFileSync(path.join(process.env.KAPSULA_SHOTS || os.tmpdir(), name + '.png'), (await win.webContents.capturePage()).toPNG());
+}
+
+// Capturas para revisar la interfaz a ojo (solo con KAPSULA_SHOTS=carpeta).
+async function shots(win) {
+  if (!process.env.KAPSULA_SHOTS) return;
+  const ui = (c) => win.webContents.executeJavaScript(c);
+  const shot = async (n) => { await sleep(500); fs.writeFileSync(path.join(process.env.KAPSULA_SHOTS, n + '.png'), (await win.webContents.capturePage()).toPNG()); };
+  await ui('closeAllLayers()');
+  await ui('openPalette()');
+  await shot('paleta');
+  await ui('closeAllLayers()');
+  await ui('spaceMenu($("#space-btn"))');
+  await shot('espacios');
+  await ui('closeAllLayers()');
+  await ui('openPanel("containers")');
+  await shot('contenedores');
+  await ui('editContainer(S.data.containers[0])');
+  await sleep(300);
+  await ui('document.querySelector("details.adv").open = true');
+  await shot('editar-contenedor');
+  await ui('closeAllLayers(); closePanel()');
 }

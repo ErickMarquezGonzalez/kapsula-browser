@@ -246,11 +246,12 @@ if (process.argv.includes('--mcp-stdio')) {
       return false;
     }
     if (ctrl && input.alt && !input.shift && k === 't') return act(() => api.newTemporaryTab());
+    if (ctrl && input.alt && !input.shift && /^[1-9]$/.test(k)) return act(() => tabs.spaces[Number(k) - 1] && tabs.switchSpace(tabs.spaces[Number(k) - 1].id));
     if (ctrl && !input.alt) {
       if (k === 't') return act(() => send('new-tab', null));
       if (k === 'w' || k === 'f4') return act(() => id && tabs.close(id));
       if (k === 'l' || k === 'e') return act(() => send('focus-address', null));
-      if (k === 'k') return act(() => send('focus-address', '?'));
+      if (k === 'k') return act(() => send('palette', null));
       if (k === 'r') return act(() => id && tabs.reload(id));
       if (k === 'f') return act(() => send('find', null));
       if (k === 'd') return act(() => send('toggle-bookmark', null));
@@ -301,11 +302,29 @@ if (process.argv.includes('--mcp-stdio')) {
     data: () => dataSnapshot(),
 
     // pestañas
-    newTab: (o = {}) => tabs.openTab({ url: o.url || '', containerId: o.containerId || null, isPrivate: !!o.private, applyRules: o.url ? true : false }).id,
+    newTab: (o = {}) => {
+      // Sin contenedor elegido, se usa el predeterminado del espacio actual (si tiene).
+      const cid = o.containerId === undefined && !o.private ? store.space(tabs.currentSpace)?.containerId || null : o.containerId || null;
+      return tabs.openTab({ url: o.url || '', containerId: cid, isPrivate: !!o.private, applyRules: o.url ? true : false }).id;
+    },
+    switchSpace: (id) => tabs.switchSpace(id),
+    moveToSpace: (tabId, spaceId) => tabs.moveToSpace(tabId, spaceId),
+    createSpace: (name, color, cid) => {
+      const sp = store.createSpace(name, color, cid);
+      tabs.switchSpace(sp.id);
+      return sp;
+    },
+    updateSpace: (id, patch) => store.updateSpace(id, patch),
+    deleteSpace: (id) => {
+      if (!store.deleteSpace(id)) return false;
+      tabs.spaceDeleted(id);
+      return true;
+    },
+    moveSpace: (id, d) => store.moveSpace(id, d),
     closeTab: (id) => tabs.close(id),
     closeOthers: (id) => tabs.closeOthers(id),
     selectTab: (id) => tabs.select(id),
-    moveTab: (id, i) => tabs.move(id, i),
+    moveTab: (id, i) => tabs.moveInSpace(id, i),
     duplicateTab: (id) => tabs.duplicate(id),
     reopenClosed: () => tabs.reopenClosed(),
     reopenIn: (id, cid, priv) => tabs.reopenIn(id, cid, priv),

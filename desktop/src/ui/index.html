@@ -10,6 +10,7 @@
   <div id="app">
     <header id="titlebar">
       <div class="brand" title="Kapsula">k<span>_</span></div>
+      <button id="space-btn" title="Espacios (Ctrl+Alt+1…9)"></button>
       <div id="tabstrip" role="tablist"></div>
       <button id="newtab" class="icon-btn" title="Nueva pestaña (Ctrl+T)"></button>
       <button id="newtab-in" class="icon-btn small" title="Nueva pestaña en un contenedor…"></button>
@@ -39,10 +40,17 @@
     </div>
     <div id="popupbar" hidden></div>
     <div id="agentbar" hidden></div>
-    <main id="content">
-      <img id="snapshot" alt="" hidden>
-      <div id="page"></div>
-    </main>
+    <div id="bodyrow">
+      <aside id="sidetabs" hidden>
+        <div class="side-head"><button id="side-new" class="icon-btn small" title="Nueva pestaña (Ctrl+T)"></button><span class="side-title">pestañas</span><button id="side-new-in" class="icon-btn small" title="Nueva pestaña en un contenedor…"></button></div>
+        <div id="sidelist" role="tablist"></div>
+        <div id="side-resize" title="Arrastra para cambiar el ancho"></div>
+      </aside>
+      <main id="content">
+        <img id="snapshot" alt="" hidden>
+        <div id="page"></div>
+      </main>
+    </div>
     <div id="layer"></div>
     <div id="toasts"></div>
     <div id="fire-anim" hidden></div>

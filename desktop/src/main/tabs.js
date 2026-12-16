@@ -38,6 +38,7 @@ class Tab {
     this.agentAt = 0;
     this.scripts = [];
     this.scriptMenu = [];
+    this.spaceId = null;
   }
 
   get isBlank() {
@@ -48,6 +49,7 @@ class Tab {
     return {
       id: this.id,
       containerId: this.containerId,
+      spaceId: this.spaceId,
       private: this.private,
       url: this.url,
       title: this.title,
@@ -94,6 +96,55 @@ class TabManager extends EventEmitter {
     return this.tabs.find((t) => t.id === this.selectedId) || null;
   }
 
+  // ------------------------------------------------------------------ espacios
+  get spaces() {
+    return this.store.spaces;
+  }
+
+  get currentSpace() {
+    const cur = this.store.settings.currentSpace;
+    return this.spaces.some((x) => x.id === cur) ? cur : this.spaces[0].id;
+  }
+
+  set currentSpace(id) {
+    if (id !== this.store.settings.currentSpace) this.store.setSetting('currentSpace', id);
+  }
+
+  spaceTabs(spaceId = this.currentSpace) {
+    return this.tabs.filter((t) => t.spaceId === spaceId);
+  }
+
+  /** Cambia de espacio: vuelve a la última pestaña usada en él (o abre una en blanco). */
+  switchSpace(id) {
+    if (!this.spaces.some((x) => x.id === id)) return;
+    this.currentSpace = id;
+    const list = this.spaceTabs(id);
+    if (!list.length) return this.openTab({ containerId: this.store.space(id)?.containerId || null });
+    const last = list.reduce((a, b) => ((b.lastActive || 0) > (a.lastActive || 0) ? b : a));
+    this.select(last.id);
+  }
+
+  moveToSpace(tabId, spaceId) {
+    const t = this.get(tabId);
+    if (!t || !this.spaces.some((x) => x.id === spaceId) || t.spaceId === spaceId) return;
+    const wasSelected = t.id === this.selectedId;
+    t.spaceId = spaceId;
+    if (wasSelected) {
+      const rest = this.spaceTabs(this.currentSpace);
+      if (rest.length) this.select(rest[rest.length - 1].id);
+      else this.openTab({});
+    }
+    this.changed();
+  }
+
+  /** Al borrar un espacio, sus pestañas pasan al primero. */
+  spaceDeleted(id) {
+    const first = this.spaces[0].id;
+    for (const t of this.tabs) if (t.spaceId === id || !this.spaces.some((x) => x.id === t.spaceId)) t.spaceId = first;
+    if (this.store.settings.currentSpace === id) this.switchSpace(first);
+    this.changed();
+  }
+
   get(id) {
     return this.tabs.find((t) => t.id === id) || null;
   }
@@ -103,6 +154,7 @@ class TabManager extends EventEmitter {
     return {
       tabs: this.tabs.map((t) => t.toJSON()),
       selectedId: this.selectedId,
+      currentSpace: this.currentSpace,
       blockedPopup: this.blockedPopup,
       fullscreen: this.fullscreen,
       canReopenClosed: this.closed.length > 0,
@@ -123,7 +175,7 @@ class TabManager extends EventEmitter {
   persist() {
     if (!this.store.settings.restoreTabs) return this.store.saveTabs([], 0);
     const keep = this.tabs.filter((t) => !t.private && !this.store.container(t.containerId)?.temporary);
-    const saved = keep.map((t) => ({ url: t.url, title: t.title, containerId: t.containerId }));
+    const saved = keep.map((t) => ({ url: t.url, title: t.title, containerId: t.containerId, spaceId: t.spaceId }));
     const sel = keep.findIndex((t) => t.id === this.selectedId);
     this.store.saveTabs(saved, Math.max(0, sel));
   }
@@ -133,11 +185,12 @@ class TabManager extends EventEmitter {
     for (const s of saved.tabs || []) {
       if (s.containerId && !this.store.container(s.containerId)) s.containerId = null;
       const t = new Tab(crypto.randomUUID(), s.containerId, false, s.url || '', s.title || '');
+      t.spaceId = this.spaces.some((x) => x.id === s.spaceId) ? s.spaceId : this.spaces[0].id;
       this.tabs.push(t);
     }
     if (this.tabs.length) this.select(this.tabs[Math.min(saved.selected || 0, this.tabs.length - 1)].id);
     for (const u of initialUrls) this.openExternalUrl(u);
-    if (!this.tabs.length) this.openTab({});
+    if (!this.spaceTabs().length) this.openTab({});
   }
 
   // ------------------------------------------------------------------ vistas
@@ -300,7 +353,7 @@ class TabManager extends EventEmitter {
   }
 
   // ------------------------------------------------------------------ pestañas
-  openTab({ url = '', containerId = null, isPrivate = false, select = true, after = null, applyRules = true }) {
+  openTab({ url = '', containerId = null, isPrivate = false, select = true, after = null, applyRules = true, spaceId = null }) {
     let cid = containerId;
     if (url && applyRules && !isPrivate) {
       const rc = this.store.ruleContainerFor(host(url));
@@ -308,6 +361,7 @@ class TabManager extends EventEmitter {
     }
     if (cid && !this.store.container(cid)) cid = null;
     const tab = new Tab(crypto.randomUUID(), cid, isPrivate, url);
+    tab.spaceId = spaceId && this.spaces.some((x) => x.id === spaceId) ? spaceId : after?.spaceId || this.currentSpace;
     this.insert(tab, after);
     if (url) {
       this.createView(tab);
@@ -334,6 +388,7 @@ class TabManager extends EventEmitter {
     const tab = this.get(id);
     if (!tab) return;
     this.selectedId = id;
+    if (tab.spaceId) this.currentSpace = tab.spaceId;
     tab.lastActive = Date.now();
     if (tab.url) this.ensureView(tab);
     this.layout();
@@ -342,13 +397,15 @@ class TabManager extends EventEmitter {
   }
 
   selectRelative(delta) {
-    if (!this.tabs.length) return;
-    const i = this.tabs.findIndex((t) => t.id === this.selectedId);
-    this.select(this.tabs[(i + delta + this.tabs.length) % this.tabs.length].id);
+    const list = this.spaceTabs();
+    if (!list.length) return;
+    const i = list.findIndex((t) => t.id === this.selectedId);
+    this.select(list[(i + delta + list.length) % list.length].id);
   }
 
   selectIndex(i) {
-    const t = i === -1 ? this.tabs[this.tabs.length - 1] : this.tabs[i];
+    const list = this.spaceTabs();
+    const t = i === -1 ? list[list.length - 1] : list[i];
     if (t) this.select(t.id);
   }
 
@@ -366,19 +423,23 @@ class TabManager extends EventEmitter {
     for (const t of this.tabs) if (t.openerId === id) t.openerId = null;
     if (this.selectedId === id) {
       const opener = tab.openerId && this.get(tab.openerId);
-      const next = opener || this.tabs[i] || this.tabs[i - 1];
+      const same = (t) => t && t.spaceId === tab.spaceId;
+      const after = this.tabs.slice(i).find(same);
+      const before = this.tabs.slice(0, i).reverse().find(same);
+      const next = (same(opener) && opener) || after || before;
       this.selectedId = null;
       if (next) this.select(next.id);
     }
     if (tab.private && !this.tabs.some((t) => t.private)) this.sessions.endPrivateSession();
     if (temp && !this.tabs.some((t) => t.containerId === tab.containerId)) this.emit('temporary-empty', tab.containerId);
-    if (!this.tabs.length) this.openTab({});
+    if (!this.spaceTabs().length) this.openTab({ containerId: this.store.space(this.currentSpace)?.containerId || null });
     this.layout();
     this.changed();
   }
 
   closeOthers(id) {
-    for (const t of [...this.tabs]) if (t.id !== id) this.close(t.id);
+    const sp = this.get(id)?.spaceId;
+    for (const t of [...this.tabs]) if (t.id !== id && t.spaceId === sp) this.close(t.id);
   }
 
   closeWhere(pred) {
@@ -388,6 +449,14 @@ class TabManager extends EventEmitter {
   reopenClosed() {
     const c = this.closed.pop();
     if (c) this.openTab({ url: c.url, containerId: c.containerId, applyRules: false });
+  }
+
+  /** toIndex es la posición dentro del espacio actual (lo que ve la barra). */
+  moveInSpace(id, toIndex) {
+    const list = this.spaceTabs();
+    const target = list[Math.max(0, Math.min(toIndex, list.length - 1))];
+    if (!target) return;
+    this.move(id, this.tabs.indexOf(target));
   }
 
   move(id, toIndex) {
