@@ -162,6 +162,7 @@ class TabManager extends EventEmitter {
       rastro: this.rastroStatus ? this.rastroStatus() : null,
       agent: this.agentStatus ? this.agentStatus() : null,
       recording: this.recordingStatus ? this.recordingStatus() : null,
+      interceptor: this.interceptorStatus ? this.interceptorStatus() : null,
     };
   }
 

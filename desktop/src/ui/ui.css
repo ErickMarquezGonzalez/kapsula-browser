@@ -317,3 +317,8 @@ body.fullscreen-page #sidetabs { display: none; }
 .perf-table { width: 100%; border-collapse: collapse; font: 12px var(--mono); }
 .perf-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 560px; }
 .steps { font: 12px var(--mono); color: var(--dim); margin: 6px 0 0 4px; line-height: 1.7; }
+
+/* rastro: detalle y repetidor */
+.perf-table tr.clickable:hover td { background: var(--surface-high); cursor: default; }
+.code-view { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; max-height: 480px; overflow: auto; user-select: text; margin: 6px 0 14px; }
+textarea.code-input { width: 100%; font: 12px/1.5 var(--mono); resize: vertical; }

@@ -10,6 +10,7 @@ const { maskHeaders, maskBodyText, isTextual } = require('./redact');
 const { buildHar } = require('./har');
 const { buildReport } = require('./report');
 const { RastroControl } = require('./control');
+const taller = require('./taller');
 
 const MAX_OUT = 32 * 1024;
 const MAX_ROWS = 100;
@@ -57,6 +58,7 @@ class Rastro {
       this._recorder = new Recorder({ db: this.db, settings: () => this.settings, tabs: this.tabs, canUse: this.canUse });
       this._recorder.onSession = (entry, sid) => this.control.onSession(entry, sid);
       this._recorder.onFetch = (entry, sid, m, p) => this.control.onFetchEvent(entry, sid, m, p);
+      this._recorder.onDetached = (tab, wc) => this.interceptor?.attach(tab, wc);
       this._recorder.beforeStop = async () => {
         // Nada se queda colgado al detener: lo que estaba en pausa continúa.
         for (const id of [...this.control.paused.keys()]) await this.control.resume(id).catch(() => {});
@@ -399,6 +401,95 @@ class Rastro {
     });
 
     this.control.registerTools(tool, z, bridge);
+
+    // --- taller: código, reenviar, comparar, buscar
+    tool('rastro_as_code', 'Rastro: convierte una petición grabada en código para repetirla fuera del navegador: curl, fetch (JavaScript), python (requests) o powershell.', {
+      exchange_id: z.number().int(),
+      format: z.enum(['curl', 'fetch', 'python', 'powershell']).optional(),
+      include_secrets: secrets,
+    }, async ({ exchange_id, format = 'curl', include_secrets }) => {
+      const inc = this.checkSecrets(include_secrets);
+      const req = taller.requestOf(this.db, this.exchange(exchange_id), inc);
+      return { format, code: taller.toCode(req, format), note: inc ? undefined : 'Cookies y tokens ocultos (el usuario no permitió mostrar secretos)' };
+    });
+
+    tool('rastro_replay', 'Rastro: reenvía una petición grabada (con cambios opcionales) usando las cookies del contenedor, sin abrir la página. No sigue redirecciones. Solo a sitios permitidos.', {
+      exchange_id: z.number().int().optional().describe('Petición grabada de base'),
+      url: z.string().optional(),
+      method: z.string().optional(),
+      headers: z.array(z.object({ name: z.string(), value: z.string() })).optional().describe('Reemplaza todos los encabezados'),
+      set_headers: z.array(z.object({ name: z.string(), value: z.string() })).optional().describe('Añade o cambia solo estos'),
+      body: z.string().optional(),
+      tab_id: z.string().optional().describe('Usar el contenedor de esta pestaña'),
+      container: z.string().optional(),
+      max_body: z.number().int().min(100).max(24000).optional(),
+    }, async (a) => {
+      const base = a.exchange_id != null ? taller.requestOf(this.db, this.exchange(a.exchange_id), true) : { method: 'GET', url: '', headers: [], body: null };
+      const req = { ...base, url: a.url || base.url, method: (a.method || base.method).toUpperCase() };
+      if (!req.url) throw new RastroError('NO_URL', 'Falta la URL', 'Pasa exchange_id o url');
+      this.requireHost(req.url);
+      if (a.headers) req.headers = a.headers;
+      for (const h of a.set_headers || []) {
+        req.headers = req.headers.filter((x) => x.name.toLowerCase() !== h.name.toLowerCase());
+        req.headers.push(h);
+      }
+      if (a.body != null) {
+        req.body = a.body;
+        req.binary = false;
+      }
+      const { cid } = this.control.containerFor(a, bridge);
+      const r = await taller.replay(this.control.session(cid), req, { maxBody: a.max_body || 16000 });
+      const inc = !!this.settings.rastroShowSecrets;
+      return { container: cid || 'none', request: { method: req.method, url: req.url }, ...r, headers: maskHeaders(r.headers, inc), body: r.encoding === 'utf8' && !inc ? maskBodyText(r.body, false) : r.body };
+    });
+
+    tool('rastro_compare', 'Rastro: compara dos grabaciones: peticiones nuevas, desaparecidas y las que cambiaron de estado, tamaño o tiempo (agrupadas por método + ruta).', {
+      capture_a: z.string(),
+      capture_b: z.string(),
+    }, async ({ capture_a, capture_b }) => {
+      const r = taller.compare(this.db, this.captureId(capture_a), this.captureId(capture_b));
+      return { summary: taller.compareText(r), changed: r.changed.length, onlyA: r.onlyA.length, onlyB: r.onlyB.length };
+    });
+
+    tool('rastro_search', 'Rastro: busca texto (o /regex/) en las URLs, encabezados y cuerpos de texto de una grabación.', {
+      capture_id: z.string().optional(),
+      query: z.string(),
+      in: z.array(z.enum(['url', 'headers', 'request', 'response'])).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      include_secrets: secrets,
+    }, async (a) => {
+      const inc = this.checkSecrets(a.include_secrets);
+      return taller.search(this.db, this.captureId(a.capture_id), a.query, { where: a.in, limit: a.limit || 50, includeSecrets: inc });
+    });
+
+    // --- respuestas falsas permanentes (las del agente solo valen en los sitios permitidos)
+    const ic = () => {
+      if (!this.interceptor) throw new RastroError('NO_INTERCEPTOR', 'Interceptor no disponible', '');
+      if (!this.settings.rastroIntercept) throw new RastroError('INTERCEPT_DISABLED', 'El usuario desactivó la intercepción', 'Se activa en Ajustes → Agentes de IA → Rastro');
+      return this.interceptor;
+    };
+    tool('rastro_mock_set', 'Rastro: respuesta falsa permanente: cuando una pestaña pida una URL que coincide con el patrón (* comodín), Kapsula contesta con esto sin ir a la red. Sigue activa hasta quitarla (rastro_mock_remove) aunque no se grabe. Las del agente solo valen en sitios permitidos. Pasa id para cambiar una existente.', {
+      id: z.string().optional(),
+      pattern: z.string().describe('p. ej. *://localhost:*/api/usuarios*'),
+      method: z.string().optional(),
+      status: z.number().int().optional(),
+      content_type: z.string().optional(),
+      headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
+      body: z.string().optional(),
+      delay_ms: z.number().int().min(0).max(60000).optional(),
+      name: z.string().optional(),
+      enabled: z.boolean().optional(),
+    }, async (a) => {
+      const r = ic().upsertRule({ id: a.id, name: a.name, pattern: a.pattern, method: a.method, status: a.status, contentType: a.content_type, headers: a.headers, body: a.body, delayMs: a.delay_ms, enabled: a.enabled }, { byAgent: true });
+      return { id: r.id, pattern: r.pattern, note: 'Solo en sitios permitidos; recarga la página para verla' };
+    });
+    tool('rastro_mock_list', 'Rastro: respuestas falsas permanentes (del usuario y del agente) y cuántas veces se usaron.', {}, async () => ({
+      rules: ic().status().rules.map((r) => ({ id: r.id, name: r.name, pattern: r.pattern, method: r.method, status: r.status, enabled: r.enabled, byAgent: !!r.byAgent, hits: r.hits, bodyBytes: Buffer.byteLength(r.body || '') })),
+    }));
+    tool('rastro_mock_remove', 'Rastro: quita una respuesta falsa creada por el agente.', { id: z.string() }, async ({ id }) => {
+      ic().removeRule(id, { byAgent: true });
+      return { removed: id };
+    });
 
     tool('wait_idle', 'Espera a que la pestaña no tenga peticiones de red pendientes (útil tras clics que cargan datos).', {
       tab_id: z.string(),

@@ -109,14 +109,17 @@ ${inj.source}
 
   // ------------------------------------------------------------------ intercepción
   patterns() {
-    const out = [];
+    const out = [...(this.rastro.interceptor?.patterns() || [])];
     for (const h of this.hooks) out.push({ urlPattern: h.pattern, requestStage: h.stage === 'response' ? 'Response' : 'Request' });
     return out;
   }
 
   async applyFetch(entry, sessionId, send) {
-    if (!this.settings.rastroIntercept || !this.hooks.length) return send('Fetch.disable');
-    return send('Fetch.enable', { patterns: this.patterns() });
+    const pats = this.patterns();
+    // Las reglas de Rastro dependen del ajuste de intercepción; las del usuario (interceptor), no.
+    const own = this.settings.rastroIntercept ? pats : this.rastro.interceptor?.patterns() || [];
+    if (!own.length) return send('Fetch.disable');
+    return send('Fetch.enable', { patterns: own });
   }
 
   async refreshFetch() {
@@ -130,6 +133,8 @@ ${inj.source}
 
   async onPaused(entry, sessionId, p) {
     const send = (m, q) => entry.wc.debugger.sendCommand(m, q || {}, sessionId || undefined).catch(() => {});
+    // Primero las respuestas falsas y pausas del usuario (interceptor de Kapsula).
+    if (this.rastro.interceptor?.handles(p)) return this.rastro.interceptor.onPaused(entry.tab, send, p);
     const stage = p.responseStatusCode != null || p.responseErrorReason ? 'response' : 'request';
     const url = p.request.url;
     const hook = this.hooks.find((h) => h.stage === stage && h.re.test(url) && (!h.method || h.method === p.request.method));
