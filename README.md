@@ -71,30 +71,65 @@ Kapsula también existe para computadora (Electron, Windows 10/11 de 64 bits), c
 (una sesión de Chromium aislada por contenedor), reglas por dominio, pestañas privadas, bloqueador
 (motor de Ghostery con las mismas listas), escudo por sitio, botón de limpiar y ventanas emergentes. Además:
 
+**Contenedores**
+- **Identidad por contenedor:** User-Agent (Chrome/Edge en Windows, Mac, Linux o Android), idioma y zona horaria.
+- **Proxy por contenedor:** HTTP o HTTPS (con usuario y contraseña), SOCKS4/5 o un script PAC.
+- **Contenedores temporales** (Ctrl+Alt+T): uno nuevo por pestaña que se borra al cerrarla.
+- **Aislamiento listo para usar:** un clic crea un contenedor «encerrado» para Meta, Google, TikTok, Amazon,
+  Microsoft, X o Reddit: sus sitios solo se abren ahí y, al salir a otro sitio, se abre fuera.
+- **Exportar e importar** contenedores, reglas, favoritos, scripts, guiones y ajustes (sin contraseñas ni tokens).
+
+**Interfaz**
+- **Espacios** (Ctrl+Alt+1…9): grupos de pestañas con su contenedor por defecto, como «Trabajo» o «Personal».
+- **Pestañas verticales** opcionales, con ancho ajustable.
+- **Paleta de comandos** (Ctrl+K): busca pestañas, favoritos, historial, contenedores y acciones.
+
+**Herramientas**
+- **Emulación:** teléfonos y tabletas, red lenta o sin conexión, CPU lenta, tema claro u oscuro.
+- **Medir rendimiento:** TTFB, FCP, LCP, CLS, peticiones más pesadas y consejos.
+- **Guardar como PDF.**
+- **Guiones:** graba tus clics y lo que escribes y repítelos (las contraseñas nunca se guardan); se exportan
+  también como prueba de Playwright.
 - **Scripts de usuario** propios (sin extensiones): cada script elige sitios, contenedores, cuándo se ejecuta y
-  si corre aislado (con la API `kapsula.*`: CSS, almacenamiento, peticiones con las cookies del contenedor,
-  avisos, comandos) o en el contexto de la página.
-- **Servidor MCP** opcional (Ajustes → Agentes de IA) para que un modelo como Claude use el navegador: solo en
-  `127.0.0.1`, con token, limitado a los contenedores elegidos (por defecto uno propio, «Agente») y nunca a las
-  pestañas privadas.
-- **Rastro**, grabador de tráfico para pruebas que el agente controla por MCP (peticiones completas, cookies,
-  WebSocket, intercepción, HAR e informe). Tú decides cuánto control le das. Ver [desktop/RASTRO.md](desktop/RASTRO.md).
+  si corre aislado (API `kapsula.*`) o en el contexto de la página.
+- **Interceptar:** respuestas falsas permanentes («cuando pidan esta URL, contesta esto») y pausas para ver y
+  editar peticiones o respuestas a mano antes de que sigan.
+
+**Agentes de IA (MCP)** — Ajustes → Agentes de IA
+- Servidor MCP opcional para que un modelo como Claude use el navegador: solo en `127.0.0.1`, con token,
+  limitado a los contenedores que elijas (por defecto uno propio, «Agente») y nunca a las pestañas privadas.
+  Para clientes que solo usan stdio: `Kapsula.exe --mcp-stdio`.
+- Navegar, leer, árbol de accesibilidad, clic, escribir, pasar el ratón, listas, arrastrar, iframes, cuadros de
+  diálogo, subir archivos (solo desde una carpeta que autorices), descargas, capturas, emulación, rendimiento,
+  PDF y guiones.
+- **Pasarte el control:** el agente puede pedirte que hagas algo (un captcha, iniciar sesión) y esperar a que
+  pulses «Listo».
+- **Confirmaciones:** Kapsula te pregunta antes de que el agente envíe formularios con contraseña o datos de
+  pago, pulse botones delicados (pagar, borrar, publicar…), suba archivos, repita un guion o use `evaluate`
+  (configurable; puedes marcar sitios de confianza).
+- **Historial** de todo lo que hizo el agente, con capturas.
+- **Rastro**, grabador de tráfico que el agente controla (peticiones completas, cookies, WebSocket, service
+  workers, HAR e informe), con visor propio: buscar en los cuerpos, comparar dos grabaciones, reenviar una
+  petición con cambios y copiarla como cURL, PowerShell, fetch o Python. Tú decides cuánto control le das.
+  Ver [desktop/RASTRO.md](desktop/RASTRO.md).
+
+Kapsula busca versiones nuevas en GitHub Releases una vez al día (se puede apagar) y avisa; no descarga nada sola.
 
 ```bash
 cd desktop
 npm install
 npm start            # ejecutar en desarrollo
 npm test             # pruebas unitarias
-npm run test:e2e     # prueba de punta a punta de Rastro (abre Kapsula con un perfil temporal)
+npm run test:e2e     # pruebas de punta a punta (abren Kapsula con un perfil temporal)
 npm run dist:win     # dist/Kapsula-Setup-<versión>.exe y dist/Kapsula-<versión>-portable.exe
 ```
 
 El instalador se compila con el `makensis` nativo que descarga electron-builder (no hace falta wine).
 
 ### Publicar una versión
-1. Sube la versión en `desktop/package.json` (por ejemplo `1.1.2`) y haz commit en `main`.
-2. Crea el tag `windows-v1.1.2` (en GitHub: Releases → «Draft a new release» → escribir el tag nuevo, o con
-   `git tag windows-v1.1.2 && git push origin windows-v1.1.2`).
+1. Sube la versión en `desktop/package.json` (por ejemplo `1.2.1`) y haz commit en `main`.
+2. Crea el tag `windows-v1.2.1` (en GitHub: Releases → «Draft a new release» → escribir el tag nuevo, o con
+   `git tag windows-v1.2.1 && git push origin windows-v1.2.1`).
 3. GitHub Actions ([release-windows.yml](.github/workflows/release-windows.yml)) corre las pruebas en Windows,
    compila y sube el instalador y el portable al release.
 

@@ -9,8 +9,12 @@ Los ejecutables no están firmados con certificado de código: la primera vez Wi
 **Qué trae**
 - Contenedores (sesiones aisladas), reglas por dominio, pestañas privadas.
 - Bloqueador de anuncios y rastreadores con escudo por sitio, bloqueo de ventanas emergentes y botón de limpiar por contenedor.
+- Por contenedor: identidad (User-Agent, idioma, zona horaria) y proxy. Contenedores temporales y aislamiento listo para Meta, Google, TikTok, Amazon, Microsoft, X y Reddit.
+- Espacios, pestañas verticales y paleta de comandos (Ctrl+K). Exportar e importar todo.
+- Emulación de dispositivos y red, medir rendimiento, guardar como PDF y guiones (grabar y repetir acciones).
+- Interceptar: respuestas falsas permanentes y pausas para editar peticiones a mano.
 - Scripts de usuario propios, sin extensiones.
-- Servidor MCP opcional para agentes de IA (apagado por defecto; solo en 127.0.0.1, con token).
-- Rastro: grabador de tráfico controlado por el agente. Ver `desktop/RASTRO.md`.
+- Servidor MCP opcional para agentes de IA (apagado por defecto; solo en 127.0.0.1, con token), con confirmaciones, historial y «pasarte el control».
+- Rastro: grabador de tráfico controlado por el agente, con visor, búsqueda en cuerpos, comparar, reenviar y copiar como cURL. Ver `desktop/RASTRO.md`.
 
 Sin anuncios, sin rastreo y sin telemetría.
