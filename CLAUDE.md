@@ -133,7 +133,7 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - No se pudo ejecutar en Windows real: verificado en Linux con xvfb (aislamiento de cookies, scripts, bloqueo cosmético,
   MCP de punta a punta) y pruebas unitarias (`npm test`).
 
-## Rastro (grabador de tráfico, solo Windows) — encargo de Erick vía otra sesión, adaptado a la marca
+## Rastro (grabador de tráfico, solo Windows) — encargo del usuario vía otra sesión, adaptado a la marca
 - Nombre de marca «Rastro»: código en `desktop/src/main/rastro/`, datos en `%APPDATA%\Kapsula\rastro\`
   (`rastro.db`, `cuerpos/`, `exportaciones/`, `estados/`), herramientas `rastro_*`. Doc de usuario: `desktop/RASTRO.md`.
 - Se amplía el servidor MCP existente (no hay servidor aparte ni adb). Guía original pedía TypeScript/better-sqlite3/
