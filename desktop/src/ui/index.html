@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Kapsula</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <div id="app">
+    <header id="titlebar">
+      <div class="brand" title="Kapsula">k<span>_</span></div>
+      <div id="tabstrip" role="tablist"></div>
+      <button id="newtab" class="icon-btn" title="Nueva pestaña (Ctrl+T)"></button>
+      <button id="newtab-in" class="icon-btn small" title="Nueva pestaña en un contenedor…"></button>
+      <div class="drag-space"></div>
+    </header>
+    <div id="toolbar">
+      <button id="btn-back" class="icon-btn" title="Atrás (Alt+←)"></button>
+      <button id="btn-forward" class="icon-btn" title="Adelante (Alt+→)"></button>
+      <button id="btn-reload" class="icon-btn" title="Recargar (F5)"></button>
+      <button id="container-badge" title="Contenedor de esta pestaña"></button>
+      <div id="addressbox">
+        <span id="secure-icon"></span>
+        <input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Buscar o escribir dirección">
+        <button id="btn-shield" class="icon-btn" title="Bloqueador en este sitio"></button>
+        <button id="btn-star" class="icon-btn" title="Añadir a favoritos (Ctrl+D)"></button>
+      </div>
+      <button id="btn-fire" class="icon-btn fire" title="Limpiar este contenedor (Ctrl+Shift+Supr)"></button>
+      <button id="btn-downloads" class="icon-btn" title="Descargas (Ctrl+J)"></button>
+      <button id="btn-menu" class="icon-btn" title="Menú"></button>
+    </div>
+    <div id="findbar" hidden>
+      <input id="find-input" type="text" placeholder="Buscar en la página" spellcheck="false">
+      <span id="find-count"></span>
+      <button id="find-prev" class="icon-btn small" title="Anterior (Mayús+Enter)"></button>
+      <button id="find-next" class="icon-btn small" title="Siguiente (Enter)"></button>
+      <button id="find-close" class="icon-btn small" title="Cerrar (Esc)"></button>
+    </div>
+    <div id="popupbar" hidden></div>
+    <main id="content">
+      <img id="snapshot" alt="" hidden>
+      <div id="page"></div>
+    </main>
+    <div id="layer"></div>
+    <div id="toasts"></div>
+    <div id="fire-anim" hidden></div>
+  </div>
+  <script src="icons.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+{
+  "name": "kapsula-desktop",
+  "productName": "Kapsula",
+  "version": "1.0.0",
+  "description": "Navegador con contenedores, sin anuncios ni rastreo",
+  "main": "src/main/main.js",
+  "author": "nerdx",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist:win": "electron-builder --win portable --x64 && node build/make-installer.js"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "2.20.3",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "tldts": "7.6.9",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.nerdx.kapsula",
+    "productName": "Kapsula",
+    "copyright": "Kapsula",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "package.json",
+      "!**/*.map"
+    ],
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Kapsula-${version}-${arch}-${target}.${ext}",
+      "executableName": "Kapsula"
+    },
+    "portable": {
+      "artifactName": "Kapsula-${version}-portable.${ext}"
+    }
+  }
+}

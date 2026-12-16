@@ -106,3 +106,29 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Kopia (`dev.nerdx.kopia` ≥ 0.4.2): `Intent("dev.nerdx.kopia.action.OPEN_URL", url).setPackage(kopia)` con
   `extra.PACKAGE` = paquete de la app real si hay una sola. También en el menú largo de un enlace (sin paquete).
 - `<queries>` en el manifiesto para ver Kopia y las apps que abren http/https en Android 11+.
+
+## Windows (desktop/, Electron) — a pedido del usuario: Windows, Electron, carpeta desktop/
+- Electron 45 + electron-builder 26. Sin frameworks de UI: `src/ui/ui.js` (DOM a mano), `src/main/*` (Node).
+- Contenedor = `session.fromPartition('persist:kc_<id>')`; "Sin contenedor" = `persist:kapsula`; privadas comparten
+  `kp_<uuid>` en memoria por sesión. Cada pestaña es un `WebContentsView`.
+- La vista de la página se dibuja encima de la UI: para menús y paneles se oculta la vista y se muestra una captura
+  difuminada (`overlay`).
+- Bloqueador: @ghostery/adblocker-electron (MPL 2.0), no adblock-rust (no hay binding mantenido para Electron).
+  `enableBlockingInSession` no sirve con varias sesiones (registra los mismos handlers IPC): se registra a mano el
+  preload de Ghostery por sesión y un solo handler IPC. Motor compilado en un `utilityProcess` y serializado en
+  `userData/adblock/engine.bin`. Documentos `||host^$document/all` bloqueados con aviso "Continuar" (estilo uBO).
+  El cosmético genérico no se aplica en IPs ni `localhost` (lo decide el motor).
+- Scripts de usuario: sistema propio, NO compatible con Tampermonkey (pedido explícito). Se ejecutan desde el preload de
+  página con `webFrame.executeJavaScriptInIsolatedWorld` (aislado, API `kapsula.*` vía CustomEvents con nombre secreto
+  por página) o `executeJavaScript` (contexto de la página). Patrones: `ejemplo.com` incluye subdominios, `www.x` es
+  exacto, `*`, `*.x`, `x/ruta/*`, `google.*`, `/regex/`. Importados entran desactivados.
+- MCP: Streamable HTTP sin estado en 127.0.0.1 (puerto 47321), token Bearer con comparación en tiempo constante,
+  se rechazan peticiones con Origin y Host distinto (anti DNS-rebinding). Apagado por defecto. Contenedor "Agente"
+  propio; nunca pestañas privadas; `evaluate` solo si se activa. Las pestañas usadas por el agente muestran 🤖 20 s.
+- Instalador: wine no funciona en el contenedor de CI (segfault), y electron-builder necesita wine para su NSIS.
+  Por eso electron-builder solo hace el portable (y `win-unpacked`, con ícono y metadatos sin wine) y
+  `build/make-installer.js` compila `build/kapsula.nsi` con el makensis nativo de la caché. Instalación por usuario
+  (sin admin) en `%LOCALAPPDATA%\Programs\Kapsula`, registra Capabilities/URLAssociations para aparecer como navegador.
+- Sin firma de código (no hay certificado): SmartScreen avisará la primera vez ("Más información → Ejecutar de todas formas").
+- No se pudo ejecutar en Windows real: verificado en Linux con xvfb (aislamiento de cookies, scripts, bloqueo cosmético,
+  MCP de punta a punta) y pruebas unitarias (`npm test`).

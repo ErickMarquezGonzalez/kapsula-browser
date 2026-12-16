@@ -1,0 +1,356 @@
+'use strict';
+// Almacenamiento local en archivos JSON (escritura atómica y diferida). Un solo perfil de usuario:
+// favoritos, historial, ajustes, contenedores, reglas y descargas se comparten entre contenedores.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { EventEmitter } = require('events');
+const { normalizeDomain } = require('./urls');
+const rules = require('./rules');
+
+const DEFAULT_SETTINGS = {
+  searchEngine: 'DUCKDUCKGO',
+  customSearch: '',
+  adBlock: true,
+  blockPopups: true,
+  popupAllowed: [],
+  restoreTabs: true,
+  javascript: true,
+  blockThirdPartyCookies: true,
+  lastFilterUpdate: 0,
+  seeded: false,
+  zoomDefault: 1,
+  userScripts: true,
+  mcpEnabled: false,
+  mcpPort: 47321,
+  mcpToken: '',
+  mcpAgentContainerId: '',
+  mcpContainers: [],
+  mcpAllowEval: false,
+};
+
+const MAX_HISTORY = 20000;
+const MAX_DOWNLOADS = 500;
+
+const newId = () => crypto.randomUUID();
+
+class Store extends EventEmitter {
+  constructor(dir) {
+    super();
+    this.dir = dir;
+    fs.mkdirSync(dir, { recursive: true });
+    this.timers = {};
+    this.data = {
+      settings: { ...DEFAULT_SETTINGS, ...this.read('settings', {}) },
+      containers: this.read('containers', []),
+      rules: this.read('rules', []),
+      bookmarks: this.read('bookmarks', []),
+      history: this.read('history', []),
+      downloads: this.read('downloads', []),
+      tabs: this.read('tabs', { tabs: [], selected: 0 }),
+      shield: this.read('shield', []),
+      filterLists: this.read('filter-lists', null),
+    };
+  }
+
+  read(name, fallback) {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.dir, name + '.json'), 'utf8'));
+    } catch {
+      return fallback;
+    }
+  }
+
+  /** Guarda en disco con un pequeño retraso para agrupar cambios. */
+  save(key, file = key, delay = 400) {
+    clearTimeout(this.timers[file]);
+    (this.fileKeys ||= {})[file] = key;
+    this.timers[file] = setTimeout(() => this.writeNow(key, file), delay);
+    this.emit('change', key);
+  }
+
+  writeNow(key, file = key) {
+    clearTimeout(this.timers[file]);
+    delete this.timers[file];
+    const target = path.join(this.dir, file + '.json');
+    const tmp = target + '.tmp';
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(this.data[key]));
+      fs.renameSync(tmp, target);
+    } catch (e) {
+      console.error('No se pudo guardar', file, e);
+    }
+  }
+
+  flush() {
+    for (const file of Object.keys(this.timers)) {
+      this.writeNow(this.fileKeys?.[file] || file, file);
+    }
+  }
+
+  // ------------------------------------------------------------------ ajustes
+  get settings() {
+    return this.data.settings;
+  }
+
+  setSetting(name, value) {
+    if (!(name in DEFAULT_SETTINGS)) return;
+    this.data.settings[name] = value;
+    this.save('settings');
+  }
+
+  setPopupAllowed(site, allowed) {
+    const set = new Set(this.data.settings.popupAllowed);
+    allowed ? set.add(site) : set.delete(site);
+    this.setSetting('popupAllowed', [...set].sort());
+  }
+
+  // ------------------------------------------------------------------ contenedores
+  get containers() {
+    return this.data.containers;
+  }
+
+  container(id) {
+    return id ? this.data.containers.find((c) => c.id === id) || null : null;
+  }
+
+  seedContainersIfNeeded() {
+    if (this.data.settings.seeded) return;
+    if (this.data.containers.length === 0) {
+      this.createContainer('Personal', '#00E5FF', 'fingerprint');
+      this.createContainer('Trabajo', '#FFB000', 'work');
+      this.createContainer('Banca', '#39FF14', 'money');
+      this.createContainer('Compras', '#FF2BD6', 'cart');
+    }
+    this.setSetting('seeded', true);
+  }
+
+  createContainer(name, color, icon) {
+    const c = { id: newId(), name: String(name).trim() || 'Contenedor', color, icon, createdAt: Date.now() };
+    this.data.containers.push(c);
+    this.save('containers');
+    return c;
+  }
+
+  updateContainer(id, patch) {
+    const c = this.container(id);
+    if (!c) return null;
+    if (patch.name != null) c.name = String(patch.name).trim() || c.name;
+    if (patch.color) c.color = patch.color;
+    if (patch.icon) c.icon = patch.icon;
+    this.save('containers');
+    return c;
+  }
+
+  /** Elimina el contenedor, sus reglas y su historial. */
+  deleteContainer(id) {
+    this.data.containers = this.data.containers.filter((c) => c.id !== id);
+    this.data.rules = this.data.rules.filter((r) => r.containerId !== id);
+    this.data.history = this.data.history.filter((h) => h.containerId !== id);
+    this.save('containers');
+    this.save('rules');
+    this.save('history');
+  }
+
+  moveContainer(id, delta) {
+    const list = this.data.containers;
+    const i = list.findIndex((c) => c.id === id);
+    const j = i + delta;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    this.save('containers');
+  }
+
+  // ------------------------------------------------------------------ reglas
+  get rules() {
+    return this.data.rules;
+  }
+
+  /** Devuelve el dominio normalizado o null si no es válido. */
+  setRule(domainOrUrl, containerId, includeSubdomains = true) {
+    const domain = normalizeDomain(domainOrUrl);
+    if (!rules.isValidDomain(domain) || !this.container(containerId)) return null;
+    const existing = this.data.rules.find((r) => r.domain === domain);
+    if (existing) Object.assign(existing, { containerId, includeSubdomains });
+    else this.data.rules.push({ id: newId(), domain, containerId, includeSubdomains, createdAt: Date.now() });
+    this.save('rules');
+    return domain;
+  }
+
+  deleteRule(id) {
+    this.data.rules = this.data.rules.filter((r) => r.id !== id);
+    this.save('rules');
+  }
+
+  ruleContainerFor(host) {
+    const r = rules.match(host, this.data.rules);
+    return r && this.container(r.containerId) ? r.containerId : null;
+  }
+
+  // ------------------------------------------------------------------ favoritos
+  get bookmarks() {
+    return this.data.bookmarks;
+  }
+
+  isBookmarked(url) {
+    return this.data.bookmarks.some((b) => b.url === url);
+  }
+
+  toggleBookmark(url, title) {
+    if (this.isBookmarked(url)) {
+      this.data.bookmarks = this.data.bookmarks.filter((b) => b.url !== url);
+      this.save('bookmarks');
+      return false;
+    }
+    this.data.bookmarks.unshift({ id: newId(), url, title: title || url, createdAt: Date.now() });
+    this.save('bookmarks');
+    return true;
+  }
+
+  updateBookmark(id, title, url) {
+    const b = this.data.bookmarks.find((x) => x.id === id);
+    if (!b) return;
+    if (title != null) b.title = title;
+    if (url) b.url = url;
+    this.save('bookmarks');
+  }
+
+  deleteBookmark(id) {
+    this.data.bookmarks = this.data.bookmarks.filter((b) => b.id !== id);
+    this.save('bookmarks');
+  }
+
+  // ------------------------------------------------------------------ historial
+  get history() {
+    return this.data.history;
+  }
+
+  recordVisit(url, title, containerId) {
+    if (!/^https?:/i.test(url)) return;
+    const h = this.data.history;
+    const last = h[0];
+    // Recargas y navegación interna inmediata a la misma URL no duplican la entrada.
+    if (last && last.url === url && last.containerId === containerId && Date.now() - last.visitedAt < 30 * 60 * 1000) {
+      last.visitedAt = Date.now();
+      if (title) last.title = title;
+    } else {
+      h.unshift({ id: newId(), url, title: title || '', containerId: containerId || null, visitedAt: Date.now() });
+      if (h.length > MAX_HISTORY) h.length = MAX_HISTORY;
+    }
+    this.save('history', 'history', 1500);
+  }
+
+  updateTitle(url, title) {
+    const e = this.data.history.find((x) => x.url === url);
+    if (e && title && e.title !== title) {
+      e.title = title;
+      this.save('history', 'history', 1500);
+    }
+  }
+
+  deleteHistoryEntry(id) {
+    this.data.history = this.data.history.filter((h) => h.id !== id);
+    this.save('history');
+  }
+
+  clearHistory() {
+    this.data.history = [];
+    this.save('history');
+  }
+
+  /** containerId: null = "Sin contenedor". */
+  clearHistoryForContainer(containerId) {
+    this.data.history = this.data.history.filter((h) => (h.containerId || null) !== (containerId || null));
+    this.save('history');
+  }
+
+  clearSiteHistoryInContainer(site, containerId, baseDomainFn) {
+    this.data.history = this.data.history.filter((h) => {
+      if ((h.containerId || null) !== (containerId || null)) return true;
+      try {
+        return baseDomainFn(new URL(h.url).hostname) !== site;
+      } catch {
+        return true;
+      }
+    });
+    this.save('history');
+  }
+
+  /** Sugerencias para la barra: favoritos primero, luego historial, sin repetir URL. */
+  suggest(query, limit = 8) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return [];
+    const out = [];
+    const seen = new Set();
+    const consider = (url, title, fromBookmark) => {
+      if (seen.has(url) || out.length >= limit) return;
+      if (url.toLowerCase().includes(q) || (title || '').toLowerCase().includes(q)) {
+        seen.add(url);
+        out.push({ url, title: title || '', fromBookmark });
+      }
+    };
+    for (const b of this.data.bookmarks) consider(b.url, b.title, true);
+    for (const h of this.data.history) consider(h.url, h.title, false);
+    return out;
+  }
+
+  // ------------------------------------------------------------------ descargas
+  get downloads() {
+    return this.data.downloads;
+  }
+
+  upsertDownload(d) {
+    const list = this.data.downloads;
+    const i = list.findIndex((x) => x.id === d.id);
+    if (i >= 0) list[i] = { ...list[i], ...d };
+    else {
+      list.unshift(d);
+      if (list.length > MAX_DOWNLOADS) list.length = MAX_DOWNLOADS;
+    }
+    this.save('downloads', 'downloads', 1000);
+  }
+
+  deleteDownload(id) {
+    this.data.downloads = this.data.downloads.filter((d) => d.id !== id);
+    this.save('downloads');
+  }
+
+  clearDownloads() {
+    this.data.downloads = this.data.downloads.filter((d) => d.state === 'progressing');
+    this.save('downloads');
+  }
+
+  // ------------------------------------------------------------------ pestañas guardadas
+  saveTabs(tabs, selected) {
+    this.data.tabs = { tabs, selected };
+    this.save('tabs', 'tabs', 800);
+  }
+
+  // ------------------------------------------------------------------ escudo por sitio
+  get shield() {
+    return this.data.shield;
+  }
+
+  isExempt(site) {
+    return this.data.shield.includes(site);
+  }
+
+  setExempt(site, exempt) {
+    const set = new Set(this.data.shield);
+    exempt ? set.add(site) : set.delete(site);
+    this.data.shield = [...set].sort();
+    this.save('shield');
+  }
+
+  // ------------------------------------------------------------------ listas de filtros
+  get filterLists() {
+    return this.data.filterLists;
+  }
+
+  setFilterLists(lists) {
+    this.data.filterLists = lists;
+    this.save('filterLists', 'filter-lists');
+  }
+}
+
+module.exports = { Store, DEFAULT_SETTINGS, newId };
