@@ -132,3 +132,20 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Sin firma de código (no hay certificado): SmartScreen avisará la primera vez ("Más información → Ejecutar de todas formas").
 - No se pudo ejecutar en Windows real: verificado en Linux con xvfb (aislamiento de cookies, scripts, bloqueo cosmético,
   MCP de punta a punta) y pruebas unitarias (`npm test`).
+
+## Rastro (grabador de tráfico, solo Windows) — encargo de Erick vía otra sesión, adaptado a la marca
+- Nombre de marca «Rastro»: código en `desktop/src/main/rastro/`, datos en `%APPDATA%\Kapsula\rastro\`
+  (`rastro.db`, `cuerpos/`, `exportaciones/`, `estados/`), herramientas `rastro_*`. Doc de usuario: `desktop/RASTRO.md`.
+- Se amplía el servidor MCP existente (no hay servidor aparte ni adb). Guía original pedía TypeScript/better-sqlite3/
+  vitest: se mantuvo JS + `node:test` del proyecto y se usa `node:sqlite` (integrado en Electron 45), sin módulos nativos
+  que compilar para Windows.
+- Captura con `webContents.debugger` (CDP). Una pestaña sin página no responde a `Network.enable`: `Rastro.openTab`
+  carga `about:blank`, engancha y luego navega (y limpia el historial). Page/Runtime/Log se piden sin esperar.
+  iframes de otro proceso con `Target.setAutoAttach` (flatten, pausados hasta enganchar).
+- Permisos (pedido del usuario: que pueda dar control absoluto o no): ajustes por separado (cualquier sitio, ocultar
+  tarjetas, mostrar secretos, intercepción, retención) + «Control total» con confirmación. Ni con control total se tocan
+  pestañas privadas ni contenedores no permitidos para el agente.
+- Tarjetas se redactan al guardar (el SHA es del contenido guardado); secretos se ocultan al mostrar/exportar.
+- Intercepción con `Fetch` de CDP solo con reglas activas y en sitios permitidos; pausadas no bloquean (state: paused),
+  continúan solas a los 300 s; al detener, todo lo pausado continúa.
+- Prueba e2e real por MCP HTTP: `npm run test:e2e` (43 comprobaciones; en Linux con xvfb).

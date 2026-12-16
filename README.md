@@ -67,12 +67,15 @@ Kapsula también existe para computadora (Electron, Windows 10/11 de 64 bits), c
 - **Servidor MCP** opcional (Ajustes → Agentes de IA) para que un modelo como Claude use el navegador: solo en
   `127.0.0.1`, con token, limitado a los contenedores elegidos (por defecto uno propio, «Agente») y nunca a las
   pestañas privadas.
+- **Rastro**, grabador de tráfico para pruebas que el agente controla por MCP (peticiones completas, cookies,
+  WebSocket, intercepción, HAR e informe). Tú decides cuánto control le das. Ver [desktop/RASTRO.md](desktop/RASTRO.md).
 
 ```bash
 cd desktop
 npm install
 npm start            # ejecutar en desarrollo
 npm test             # pruebas unitarias
+npm run test:e2e     # prueba de punta a punta de Rastro (abre Kapsula con un perfil temporal)
 npm run dist:win     # dist/Kapsula-Setup-<versión>.exe y dist/Kapsula-<versión>-portable.exe
 ```
 

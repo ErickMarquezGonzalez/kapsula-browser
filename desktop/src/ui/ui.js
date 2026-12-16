@@ -235,7 +235,7 @@ function renderTabs() {
         const from = S.tabs.tabs.findIndex((x) => x.id === dragId);
         if (dragId && from !== to) call('moveTab', dragId, from < to ? to - 1 : to);
       },
-    }, fav, h('span', { class: 'title' }, (agent ? '🤖 ' : '') + title),
+    }, fav, t.rastro ? h('span', { class: 'rec-dot', title: 'Rastro está grabando esta pestaña' }) : null, h('span', { class: 'title' }, (agent ? '🤖 ' : '') + title),
     t.audible || t.muted ? h('span', { class: 'audio', title: t.muted ? 'Activar sonido' : 'Silenciar', onmousedown: (e) => {
       e.stopPropagation();
       call('mute', t.id, !t.muted);
@@ -307,6 +307,17 @@ function renderToolbar() {
     sb.hidden = !S.data.settings.userScripts;
     sb.innerHTML = icon('script') + (n ? `<span class="badge">${n}</span>` : '');
     sb.title = n ? `${n} scripts activos en esta página` : 'Scripts de usuario';
+  }
+  const rp = $('#btn-rastro');
+  const rs = S.tabs.rastro;
+  if (rp) {
+    rp.hidden = !rs;
+    if (rs) {
+      const paused = rs.paused?.length || 0;
+      rp.classList.toggle('paused', paused > 0);
+      rp.textContent = paused ? `● RASTRO · ${paused} en pausa` : `● RASTRO · ${rs.exchanges}`;
+      rp.title = `Rastro está grabando «${rs.name}»: ${rs.exchanges} peticiones en ${rs.tabs.length} pestañas${paused ? ` · ${paused} en pausa` : ''}. Clic para ver.`;
+    }
   }
   const dl = $('#btn-downloads');
   dl.innerHTML = icon('download') + (S.data.downloadsActive ? `<span class="badge">${S.data.downloadsActive}</span>` : '');
@@ -618,6 +629,7 @@ function mainMenu() {
     { label: 'Contenedores', icon: 'containers', onClick: () => openPanel('containers') },
     { label: 'Reglas por dominio', icon: 'rules', onClick: () => openPanel('rules') },
     { label: 'Scripts de usuario', icon: 'script', onClick: () => openPanel('scripts') },
+    S.data.settings.rastroEnabled ? { label: 'Rastro (grabaciones)', icon: 'history', onClick: () => openPanel('rastro') } : null,
     'sep',
     hasPage ? { label: 'Abrir siempre este sitio en…', icon: 'rules', onClick: () => containerPicker($('#btn-menu'), { title: `Abrir siempre ${hostOf(t.url)} en…`, showNone: false, showPrivate: false, onPick: async (cid) => {
       const d = await call('assignSite', t.id, cid);
@@ -706,7 +718,7 @@ function panelShell(title, actions, ...body) {
 async function renderPanel() {
   const page = $('#page');
   const name = S.panel;
-  const renderers = { containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent };
+  const renderers = { containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent, rastro: panelRastro };
   const fn = renderers[name];
   if (!fn) return closePanel();
   const scroll = page.scrollTop;
@@ -1141,8 +1153,90 @@ async function panelAgent() {
           refreshPanel();
         }
       } }, 'Generar token nuevo')),
-      h('p', { class: 'dim small', style: { marginTop: '14px' } }, 'Herramientas: list_tabs, open_tab, navigate, go_back, go_forward, reload, close_tab, read_page, snapshot, click, type, press_key, scroll, screenshot, wait_for, list_containers' + (s.mcpAllowEval ? ', evaluate' : '') + '.'),
+      h('p', { class: 'dim small', style: { marginTop: '14px' } }, 'Herramientas: list_tabs, open_tab, navigate, go_back, go_forward, reload, close_tab, read_page, snapshot, click, type, press_key, scroll, screenshot, wait_for, list_containers' + (s.mcpAllowEval ? ', evaluate' : '') + (s.rastroEnabled ? ', wait_idle y las de Rastro (rastro_*)' : '') + '.'),
+      rastroSettings(s),
     ) : null);
+}
+
+// ------------------------------------------------------------------ Rastro (grabador de tráfico)
+function rastroSettings(s) {
+  const set = async (patch) => {
+    await call('rastroSet', patch);
+  };
+  const full = s.rastroAnyHost && s.rastroShowSecrets && !s.rastroRedactCards;
+  const hosts = h('textarea', { rows: 3, class: 'mono', style: { width: '100%' }, placeholder: 'localhost\n127.0.0.1\nmi-sitio-de-pruebas.com', disabled: s.rastroAnyHost }, (s.rastroHosts || []).join('\n'));
+  hosts.addEventListener('change', () => set({ rastroHosts: hosts.value.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean) }));
+  const num = (key, min, max, width = '110px') => {
+    const el = h('input', { type: 'number', value: s[key], min, max, style: { width } });
+    el.addEventListener('change', () => set({ [key]: Math.max(min, Math.min(max, Number(el.value) || min)) }));
+    return el;
+  };
+  return h('div', { class: 'rastro-box' },
+    h('div', { class: 'section-label', style: { margin: '22px 0 6px' } }, 'rastro · grabador de tráfico'),
+    h('p', { class: 'dim small' }, 'Rastro deja que el agente grabe el tráfico de sus pestañas para pruebas: peticiones y respuestas completas, redirecciones, cookies, WebSocket y consola, y exportarlo como HAR o informe. Solo graba los contenedores permitidos arriba, nunca pestañas privadas. Mientras graba verás ● RASTRO en la barra.'),
+    setting('Activar Rastro', 'Añade al agente las herramientas rastro_*. Las grabaciones se guardan solo en tu computadora.', sw(s.rastroEnabled, (v) => set({ rastroEnabled: v }))),
+    s.rastroEnabled ? h('div', {},
+      h('div', { class: 'setting' + (full ? ' danger-zone' : '') }, h('div', { class: 'main' }, h('div', {}, 'Control total'), h('div', { class: 's' }, full ? 'El agente puede grabar e intervenir cualquier sitio y ver cookies, tokens y números de tarjeta sin ocultar. Úsalo solo con agentes y sitios de confianza.' : 'Activa de una vez: cualquier sitio, secretos visibles y tarjetas sin ocultar. O ajústalo por partes abajo.')),
+        sw(full, async (v) => {
+          if (v && !(await confirmDialog('Dar control total a Rastro', 'El agente podrá grabar e interceptar cualquier sitio de sus contenedores y ver cookies, tokens y números de tarjeta sin ocultar. Sigue sin poder tocar tus otros contenedores ni las pestañas privadas.', 'Dar control total', true))) return;
+          await call('rastroFullControl', v);
+        })),
+      setting('Grabar cualquier sitio', 'Si está apagado, mientras graba el agente solo puede navegar, inyectar e interceptar en los sitios de la lista.', sw(s.rastroAnyHost, (v) => set({ rastroAnyHost: v }))),
+      s.rastroAnyHost ? null : h('div', { style: { padding: '4px 10px 10px' } }, h('div', { class: 'dim small', style: { marginBottom: '6px' } }, 'Sitios permitidos (uno por línea; incluye subdominios):'), hosts),
+      setting('Ocultar números de tarjeta', 'Al guardar, las secuencias de 13 a 19 dígitos que son tarjetas válidas quedan como ****1234.', sw(s.rastroRedactCards, (v) => set({ rastroRedactCards: v }))),
+      setting('Mostrar secretos al agente', 'Cookies, encabezados Authorization y tokens. Apagado: el agente ve solo los nombres y la longitud.', sw(s.rastroShowSecrets, (v) => set({ rastroShowSecrets: v }))),
+      setting('Permitir intercepción', 'El agente puede pausar peticiones, cambiarlas o descartarlas (continúan solas a los 5 minutos).', sw(s.rastroIntercept, (v) => set({ rastroIntercept: v }))),
+      setting('Retención por grabación', 'Al pasar el límite se descartan las peticiones más antiguas que no estén fijadas.', h('div', { class: 'row' }, num('rastroMaxExchanges', 100, 1000000), h('span', { class: 'dim small' }, 'peticiones'), num('rastroMaxMB', 16, 16384, '90px'), h('span', { class: 'dim small' }, 'MB'))),
+      h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'btn primary', onclick: () => openPanel('rastro') }, ic('history'), 'Ver grabaciones')),
+    ) : null);
+}
+
+async function panelRastro() {
+  const s = S.data.settings;
+  const [st, caps] = await Promise.all([call('rastroStatus'), call('rastroCaptures')]);
+  const fmt = (n) => (n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B');
+  const head = [];
+  if (st.recording) head.push(h('button', { class: 'btn danger', onclick: async () => {
+    await call('rastroStop');
+    refreshPanel();
+  } }, '■ Detener'));
+  else head.push(h('button', { class: 'btn primary', disabled: !s.rastroEnabled || !s.mcpEnabled, title: s.rastroEnabled && s.mcpEnabled ? 'Graba las pestañas de los contenedores del agente' : 'Activa el servidor MCP y Rastro en Agentes de IA', onclick: async () => {
+    await call('rastroStart', null);
+    refreshPanel();
+  } }, '● Grabar'));
+  head.push(h('button', { class: 'btn', onclick: () => call('rastroOpenFolder') }, ic('folder'), 'Carpeta'));
+  head.push(h('button', { class: 'btn danger', disabled: !caps.length, onclick: async () => {
+    if (await confirmDialog('Borrar todas las grabaciones', 'Se borrarán todas las grabaciones de Rastro, sus cuerpos y las exportaciones (HAR e informes). No se puede deshacer.', 'Borrar todo', true)) {
+      await call('rastroWipe');
+      refreshPanel();
+    }
+  } }, ic('delete'), 'Borrar todo'));
+  const live = st.recording ? h('div', { class: 'rastro-live' },
+    h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('div', {}, h('div', { class: 'rec-title' }, '● grabando · ' + st.name), h('div', { class: 'dim small' }, `${st.exchanges} peticiones · ${fmt(st.bytes)} · ${st.tabs.length} pestañas · desde ${new Date(st.startedAt).toLocaleTimeString('es')}${st.hooks ? ` · ${st.hooks} reglas de intercepción` : ''}${st.injections ? ` · ${st.injections} inyecciones` : ''}`))),
+    ...(st.paused || []).map((p) => h('div', { class: 'item' }, h('span', { class: 'tag err' }, 'en pausa'), h('div', { class: 'main' }, h('div', { class: 't mono' }, `${p.method} ${p.url}`), h('div', { class: 's' }, `${p.stage === 'request' ? 'petición' : 'respuesta'} · ${p.waitingSeconds} s esperando (sigue sola a los 300 s)`)),
+      h('button', { class: 'btn', onclick: () => call('rastroResume', p.id).then(refreshPanel) }, 'Continuar'),
+      h('button', { class: 'btn danger', onclick: () => call('rastroDrop', p.id).then(refreshPanel) }, 'Descartar'))),
+    ...(st.notes || []).map((n) => h('p', { class: 'small', style: { color: 'var(--amber)' } }, '⚠ ' + n))) : null;
+  const rows = caps.map((c) => h('div', { class: 'item' },
+    h('span', { class: 'tag' + (c.state === 'stopped' && !c.dropped ? '' : ' err') }, c.recording ? 'grabando' : c.state === 'stopped' ? (c.dropped ? 'incompleta' : 'completa') : 'incompleta'),
+    h('div', { class: 'main' }, h('div', { class: 't' }, c.name), h('div', { class: 's' }, `${new Date(c.startedAt).toLocaleString('es')} · ${c.exchanges} peticiones · ${fmt(c.bytes)}${c.dropped ? ` · ${c.dropped} descartadas por retención` : ''} · ${c.id}`)),
+    h('div', { class: 'acts show' },
+      h('button', { class: 'btn', title: 'Exportar HAR 1.2', onclick: async () => {
+        const r = await call('rastroExportHar', c.id);
+        toast(`HAR exportado: ${r.entries} peticiones`);
+      } }, 'HAR'),
+      h('button', { class: 'btn', title: 'Informe en español (markdown)', onclick: () => call('rastroReport', c.id) }, 'Informe'),
+      h('button', { class: 'icon-btn', title: 'Borrar', disabled: c.recording, onclick: async () => {
+        if (await confirmDialog('Borrar grabación', `Se borrará «${c.name}» con sus cuerpos.`, 'Borrar', true)) {
+          await call('rastroDelete', c.id);
+          refreshPanel();
+        }
+      } }, ic('delete')))));
+  return panelShell('Rastro', head,
+    h('p', { class: 'dim' }, `El grabador de tráfico de Kapsula para agentes de IA. ${s.rastroEnabled ? `Sitios: ${s.rastroAnyHost ? 'cualquiera' : (s.rastroHosts || []).join(', ')} · secretos ${s.rastroShowSecrets ? 'visibles' : 'ocultos'} · tarjetas ${s.rastroRedactCards ? 'ocultas' : 'sin ocultar'}.` : 'Está desactivado: actívalo en Ajustes → Agentes de IA.'} Todo se guarda en ${st.dir}.`),
+    live,
+    h('div', { class: 'section-label', style: { margin: '18px 0 6px' } }, 'grabaciones'),
+    h('div', { class: 'list' }, rows.length ? rows : h('div', { class: 'empty' }, 'Sin grabaciones. El agente las crea con rastro_start, o pulsa ● Grabar.')));
 }
 
 // ------------------------------------------------------------------ eventos
@@ -1195,6 +1289,8 @@ function setupToolbar() {
   $('#btn-menu').append(ic('more'));
   $('#btn-menu').onclick = () => mainMenu();
   $('#btn-downloads').onclick = () => openPanel('downloads');
+  const rp = h('button', { id: 'btn-rastro', class: 'rec-pill', hidden: true, onclick: () => openPanel('rastro') });
+  $('#addressbox').after(rp);
   const sb = h('button', { id: 'btn-scripts', class: 'icon-btn', title: 'Scripts de usuario' });
   $('#btn-fire').before(sb);
   sb.onclick = async () => {
@@ -1277,6 +1373,14 @@ async function init() {
     if (S.panel === 'filters' || S.panel === 'settings') renderPanel();
   });
   kapsula.on('mcp-status', () => S.panel === 'agent' && renderPanel());
+  let rastroTimer;
+  kapsula.on('rastro-status', (st) => {
+    S.tabs.rastro = st && st.recording ? st : null;
+    renderToolbar();
+    renderTabs();
+    clearTimeout(rastroTimer);
+    if (S.panel === 'rastro') rastroTimer = setTimeout(renderPanel, 250);
+  });
   kapsula.on('focus-address', (prefill) => {
     if (S.panel) closePanel();
     focusAddress(prefill);
