@@ -2,6 +2,7 @@
 // Rastro: graba el tráfico de las pestañas del agente usando el protocolo de depuración de Chromium
 // (webContents.debugger). Una grabación a la vez; solo pestañas de los contenedores permitidos
 // para el agente y nunca privadas. Todo se guarda en disco; las herramientas devuelven resúmenes.
+const cdp = require('../cdp');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { redactBody, redactHeaders } = require('./redact');
@@ -171,7 +172,7 @@ class Recorder extends EventEmitter {
     }
     const dbg = wc.debugger;
     try {
-      if (!dbg.isAttached()) dbg.attach('1.3');
+      cdp.acquire(wc, 'rastro');
     } catch (e) {
       this.note(`No se pudo grabar la pestaña ${tab.id}: ${e.message}`);
       return false;
@@ -237,7 +238,7 @@ class Recorder extends EventEmitter {
       wc.debugger.removeListener('message', entry.onMessage);
       wc.debugger.removeListener('detach', entry.onDetach);
       wc.removeListener('destroyed', entry.onDestroyed);
-      if (!wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach();
+      cdp.release(wc, 'rastro');
     } catch {
       /* pestaña cerrada */
     }
