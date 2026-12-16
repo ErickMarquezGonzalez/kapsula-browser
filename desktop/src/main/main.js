@@ -129,6 +129,8 @@ if (process.argv.includes('--mcp-stdio')) {
       notify: send,
     });
     mcp.rastro = rastro;
+    mcp.cleaner = cleaner;
+    mcp.sessions = sessions;
     interceptor = new Interceptor({ store, tabs, notify: send });
     interceptor.isRecorded = (wc) => !!rastro._recorder?.attached?.has(wc.id);
     interceptor.hostAllowed = (url) => rastro.hostAllowed(url);

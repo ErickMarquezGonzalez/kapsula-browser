@@ -182,4 +182,22 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - MCP: diálogos, subir archivos solo desde una carpeta autorizada, descargas, hover/select/drag/iframes,
   `ask_user`/`wait_user`, confirmaciones configurables, historial con capturas, puente `--mcp-stdio`.
 - Actualizaciones: consulta GitHub Releases (tag `windows-v*`) una vez al día y avisa; no descarga sola.
-- Pruebas e2e: `npm run test:e2e` (Rastro 50, agente 35, funciones 89).
+- Pruebas e2e: `npm run test:e2e` (Rastro 50, agente 35, funciones 89 en 1.2.0).
+
+## Windows 1.3.0 — control para varios agentes (pedido del usuario, lista de 8 mejoras)
+- Segundo plano: `front()` ya no selecciona la pestaña (ajuste `mcpBringToFront`, apagado). Las pestañas del agente que
+  no se ven quedan dentro de un `View` de 1×1 px en la ventana (`tabs.keepPainting`, 10 min sin uso): Chromium las
+  dibuja a tamaño completo (capturas, clics CDP, rAF). Probado: una vista fuera de la ventana o en una ventana oculta /
+  fuera de pantalla NO se dibuja (capturePage vacía = el bug de «0 bytes»); `incrementCapturerCount` ya no existe.
+- `screenshot`: capturePage y, si sale vacía, `Page.captureScreenshot` (con tope de 8 s; minimizada puede no haber cuadro).
+- `open_tab {ephemeral, proxy, foreground}`: contenedor `temporary` + `agent`; se borra al cerrar la pestaña.
+- Contenedores `agent: true` (create_container): siempre permitidos para el agente; set_proxy/delete_container solo
+  en esos y en «Agente». Ajuste `mcpManageContainers` (encendido); las efímeras siempre se permiten.
+- `get_cookies`/`set_cookies` en contenedores permitidos (incluye httpOnly), ajuste `mcpCookies` (encendido).
+- `clear_storage {site|container}`: site = `cleaner.clearSite`; container = `wipeSession` + recargar sus pestañas, con
+  aprobación (kind `clear`) salvo contenedores del agente o temporales.
+- `accept_cookies`: selectores de gestores conocidos + texto en varios idiomas dentro de algo con pinta de aviso, en
+  todos los marcos (`framesInSubtree`, mundo principal, `el.click()`).
+- `wait_for` devuelve `{found, reason}` sin excepción (también gone/visible/url_includes); `wait_network_idle` cuenta
+  peticiones del marco principal por CDP Network (ignora WebSocket/EventSource y las abiertas más de 15 s).
+- Pruebas: funciones e2e 130 (incluye todo lo anterior).

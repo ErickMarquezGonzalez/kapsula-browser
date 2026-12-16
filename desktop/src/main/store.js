@@ -27,6 +27,9 @@ const DEFAULT_SETTINGS = {
   mcpAgentContainerId: '',
   mcpContainers: [],
   mcpAllowEval: false,
+  mcpBringToFront: false, // el agente trabaja en segundo plano sin robar el foco
+  mcpManageContainers: true, // crear/configurar/borrar SUS contenedores
+  mcpCookies: true, // leer y escribir cookies de los contenedores permitidos
   mcpConfirm: 'sensitive', // sensitive | all | never
   mcpConfirmTrusted: [],
   mcpUploadDir: '',
@@ -67,8 +70,9 @@ function applyContainerPatch(c, p) {
   if ('isolated' in p) c.isolated = !!p.isolated;
   if ('temporary' in p) c.temporary = !!p.temporary;
   if ('preset' in p) c.preset = str(p.preset, 40);
+  if ('agent' in p) c.agent = !!p.agent;
   for (const k of ['ua', 'uaCustom', 'lang', 'tz', 'proxy', 'proxyBypass', 'preset']) if (c[k] === '') delete c[k];
-  for (const k of ['isolated', 'temporary']) if (c[k] === false) delete c[k];
+  for (const k of ['isolated', 'temporary', 'agent']) if (c[k] === false) delete c[k];
 }
 
 class Store extends EventEmitter {

@@ -141,9 +141,10 @@ class Rastro {
   }
 
   /** Abre una pestaña grabándola desde la primera petición. */
-  async openTab(url, containerId) {
-    const t = this.tabs.openTab({ url: '', containerId, applyRules: false, select: true });
+  async openTab(url, containerId, { select = true } = {}) {
+    const t = this.tabs.openTab({ url: '', containerId, applyRules: false, select });
     const wc = this.tabs.createView(t).webContents;
+    this.tabs.keepPainting(t);
     if (this.recording) {
       // Una pestaña sin página no atiende al protocolo de depuración: se carga about:blank,
       // se activa la grabación y solo entonces se navega (y about:blank sale del historial).

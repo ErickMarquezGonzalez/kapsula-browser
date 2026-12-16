@@ -108,6 +108,11 @@ Kapsula también existe para computadora (Electron, Windows 10/11 de 64 bits), c
   pago, pulse botones delicados (pagar, borrar, publicar…), suba archivos, repita un guion o use `evaluate`
   (configurable; puedes marcar sitios de confianza).
 - **Historial** de todo lo que hizo el agente, con capturas.
+- **Varios agentes a la vez:** trabajan en segundo plano sin quitarte el foco (sus pestañas siguen dibujándose,
+  con capturas y clics), pueden abrir pestañas **efímeras** (un contenedor temporal por pestaña, borrado al
+  cerrarla), crear sus propios contenedores con proxy e identidad, leer y copiar cookies entre contenedores,
+  limpiar un sitio o un contenedor (el fuego), cerrar avisos de cookies y esperar a que la red quede quieta.
+  Cada permiso se puede apagar en Ajustes → Agentes de IA.
 - **Rastro**, grabador de tráfico que el agente controla (peticiones completas, cookies, WebSocket, service
   workers, HAR e informe), con visor propio: buscar en los cuerpos, comparar dos grabaciones, reenviar una
   petición con cambios y copiarla como cURL, PowerShell, fetch o Python. Tú decides cuánto control le das.

@@ -14,7 +14,7 @@ Los ejecutables no están firmados con certificado de código: la primera vez Wi
 - Emulación de dispositivos y red, medir rendimiento, guardar como PDF y guiones (grabar y repetir acciones).
 - Interceptar: respuestas falsas permanentes y pausas para editar peticiones a mano.
 - Scripts de usuario propios, sin extensiones.
-- Servidor MCP opcional para agentes de IA (apagado por defecto; solo en 127.0.0.1, con token), con confirmaciones, historial y «pasarte el control».
+- Servidor MCP opcional para agentes de IA (apagado por defecto; solo en 127.0.0.1, con token), con confirmaciones, historial y «pasarte el control». Varios agentes a la vez en segundo plano, pestañas efímeras, contenedores propios con proxy, cookies, limpiar y cerrar avisos de cookies.
 - Rastro: grabador de tráfico controlado por el agente, con visor, búsqueda en cuerpos, comparar, reenviar y copiar como cURL. Ver `desktop/RASTRO.md`.
 
 Sin anuncios, sin rastreo y sin telemetría.

@@ -1138,6 +1138,7 @@ async function editContainer(c) {
 function containerTags(c) {
   const t = [];
   if (c.temporary) t.push('temporal');
+  if (c.agent) t.push('del agente');
   if (c.isolated) t.push('aislado');
   if (c.proxy) t.push('proxy');
   if (c.ua || c.lang || c.tz) t.push('identidad propia');
@@ -1515,6 +1516,18 @@ async function panelAgent() {
       h('p', { class: 'dim small' }, 'Por defecto solo «Agente», un contenedor aparte: el modelo no ve tus sesiones de correo, banco o redes. Si permites otro contenedor, el modelo podrá usar las cuentas abiertas ahí.'),
       setting('Permitir ejecutar JavaScript', 'Agrega la herramienta «evaluate» (ejecuta código en las páginas). Desactivado por defecto.', sw(s.mcpAllowEval, async (v) => {
         await call('mcpSet', { mcpAllowEval: v });
+        refreshPanel();
+      })),
+      setting('Mostrar al frente lo que hace el agente', 'Apagado: el agente trabaja en segundo plano sin quitarte el foco (sus pestañas siguen dibujándose aunque no las veas). Encendido: cada acción trae su pestaña al frente.', sw(s.mcpBringToFront, async (v) => {
+        await call('mcpSet', { mcpBringToFront: v });
+        refreshPanel();
+      })),
+      setting('Puede crear sus propios contenedores', 'Contenedores marcados «del agente», con proxy e identidad si los pide; solo puede cambiar o borrar esos. Las pestañas efímeras (temporales) siempre están permitidas.', sw(s.mcpManageContainers !== false, async (v) => {
+        await call('mcpSet', { mcpManageContainers: v });
+        refreshPanel();
+      })),
+      setting('Puede leer y escribir cookies', 'En los contenedores permitidos, incluidas las de inicio de sesión: así copia sesiones de un contenedor a otro. Quien tenga tus cookies puede entrar a tus cuentas.', sw(s.mcpCookies !== false, async (v) => {
+        await call('mcpSet', { mcpCookies: v });
         refreshPanel();
       })),
       setting('Puerto', 'Cambia si otro programa usa el mismo.', port),

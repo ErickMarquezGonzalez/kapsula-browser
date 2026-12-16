@@ -3,11 +3,12 @@
 // misma barra; cada una usa la sesión de su contenedor desde antes de cargar cualquier URL.
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
-const { WebContentsView, Menu, clipboard, shell } = require('electron');
+const { WebContentsView, View, Menu, clipboard, shell } = require('electron');
 const { toUrl, host, baseDomain, sameSite, isHttp, searchUrl, SEARCH_ENGINES } = require('./urls');
 const identity = require('./identity');
 const cdp = require('./cdp');
 
+const PARK_MS = 10 * 60 * 1000; // tras 10 min sin uso del agente, la pestaña oculta vuelve a pausarse
 const MAX_CLOSED = 25;
 const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
 const INTERNAL_SCHEMES = new Set(['http:', 'https:', 'about:', 'data:', 'blob:', 'javascript:', 'file:', 'chrome-error:', 'devtools:']);
@@ -91,6 +92,19 @@ class TabManager extends EventEmitter {
     this.overlay = false;
     this.fullscreen = false;
     this.emitTimer = null;
+    this.park = null; // contenedor de 1 px donde siguen dibujándose las pestañas del agente que no se ven
+    this.parkTimer = setInterval(() => this.layout(), 60000);
+    this.parkTimer.unref?.();
+  }
+
+  /** El agente usa esta pestaña: aunque no esté al frente, se sigue dibujando (capturas, clics, animaciones). */
+  keepPainting(tab) {
+    tab.agentPaintAt = Date.now();
+    this.layout();
+  }
+
+  parked(t) {
+    return !!t.agentPaintAt && Date.now() - t.agentPaintAt < PARK_MS && this.tabs.includes(t);
   }
 
   get selected() {
@@ -302,6 +316,7 @@ class TabManager extends EventEmitter {
     tab.view = null;
     try {
       this.win.contentView.removeChildView(view);
+      if (this.park?.children.includes(view)) this.park.removeChildView(view);
     } catch {
       /* no estaba agregada */
     }
@@ -326,21 +341,41 @@ class TabManager extends EventEmitter {
     this.layout();
   }
 
-  /** Solo la vista de la pestaña activa está en la ventana; la interfaz se dibuja detrás. */
+  /**
+   * Solo la vista de la pestaña activa está en la ventana; la interfaz se dibuja detrás.
+   * Las que usa el agente y no se ven quedan dentro de un View de 1×1 px: Chromium las sigue dibujando a tamaño
+   * completo (capturas, clics por CDP, requestAnimationFrame) sin taparle nada al usuario ni robar el foco.
+   * Una vista fuera de la ventana no se dibuja (las capturas salían vacías).
+   */
   layout() {
+    if (this.win.isDestroyed()) return;
     const sel = this.selected;
-    const children = this.win.contentView.children;
+    const root = this.win.contentView;
+    const children = root.children;
     for (const t of this.tabs) {
       if (!t.view) continue;
       const show = t === sel && !t.isBlank && !t.error && !t.blockedNav && (!this.overlay || this.fullscreen);
       const attached = children.includes(t.view);
+      const inPark = !!this.park && this.park.children.includes(t.view);
       if (show) {
-        if (!attached) this.win.contentView.addChildView(t.view);
+        if (inPark) this.park.removeChildView(t.view);
+        if (!attached) root.addChildView(t.view);
         if (this.fullscreen) {
           const [w, h] = this.win.getContentSize();
           t.view.setBounds({ x: 0, y: 0, width: w, height: h });
         } else t.view.setBounds(this.bounds);
-      } else if (attached) this.win.contentView.removeChildView(t.view);
+        continue;
+      }
+      if (attached) root.removeChildView(t.view);
+      if (this.parked(t) && !t.view.webContents.isDestroyed()) {
+        if (!this.park) {
+          this.park = new View();
+          root.addChildView(this.park, 0);
+          this.park.setBounds({ x: 0, y: 0, width: 1, height: 1 });
+        }
+        if (!inPark) this.park.addChildView(t.view);
+        t.view.setBounds({ x: 0, y: 0, width: this.bounds.width, height: this.bounds.height });
+      } else if (inPark) this.park.removeChildView(t.view);
     }
   }
 

@@ -27,6 +27,13 @@ const server = http.createServer((req, res) => {
   if (req.url.startsWith('/api/nuevo')) { res.setHeader('content-type', 'application/json'); return res.end('{"nuevo":true}'); }
   if (req.url.startsWith('/api/eco')) { let b = ''; req.on('data', (c) => (b += c)); return req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ method: req.method, body: b })); }); }
   if (req.url.startsWith('/rpage')) return html(page(`<p id="r">…</p><script>fetch('/api/datos').then(r => r.text()).then(t => { document.getElementById('r').textContent = t; ${req.url.includes('v=2') ? "fetch('/api/nuevo');" : ''} })</script>`, 'Rastro'));
+  if (req.url === '/setck') { res.setHeader('set-cookie', ['ses=abc123; Path=/; HttpOnly', 'pref=x; Path=/']); return html(page('<p id="r">ok</p>', 'Cookie')); }
+  if (req.url === '/anim') return html(page(`<p id="r">0</p><button id="b" style="position:absolute;left:40px;top:60px;width:220px;height:70px;background:#c00;color:#fff" onclick="this.textContent='clic '+(window.n=(window.n||0)+1)">pulsar</button><script>let k=0;(function f(){k++;document.getElementById('r').textContent=k;requestAnimationFrame(f)})()</script>`, 'Animación'));
+  if (req.url === '/consent') return html(page(`<h1>Sitio</h1><div id="cookie-banner" style="position:fixed;bottom:0;left:0;right:0;background:#eee;padding:20px">Usamos cookies. <button onclick="document.title='aceptado';this.parentNode.remove()">Aceptar todo</button> <button onclick="document.title='rechazado';this.parentNode.remove()">Rechazar todo</button></div>`, 'Consentimiento'));
+  if (req.url === '/consent-iframe') return html(page(`<h1>Con iframe</h1><iframe src="http://otro.test:${PORT}/consent-frame" style="width:600px;height:200px"></iframe><script>addEventListener('message', (e) => { document.title = 'iframe-' + e.data; })</script>`, 'Iframe'));
+  if (req.url === '/consent-frame') return html(page(`<div id="onetrust-banner-sdk">Cookies <button id="onetrust-accept-btn-handler" onclick="parent.postMessage('aceptado','*')">Permitir</button><button id="onetrust-reject-all-handler" onclick="parent.postMessage('rechazado','*')">No</button></div>`, 'Marco'));
+  if (req.url === '/lento') return setTimeout(() => { res.setHeader('content-type', 'text/plain'); res.end('listo'); }, 1500);
+  if (req.url === '/slowpage') return html(page(`<p id="r">…</p><script>setTimeout(() => fetch('/lento').then(r => r.text()).then(t => { document.getElementById('r').textContent = t; }), 200)</script>`, 'Lenta'));
   if (req.url === '/enlaces') return html(page(`<a id="fuera" href="http://otro.test:${PORT}/eco">fuera</a> <a id="dentro" href="/eco">dentro</a>`, 'Enlaces'));
   res.writeHead(404); res.end('no');
 });
@@ -51,7 +58,7 @@ const proxy = http.createServer((req, res) => {
 proxy.listen(PROXY_PORT, '127.0.0.1');
 
 app.on('browser-window-created', (_, win) => {
-  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).then(() => runUi(win)).then(() => runTools(win)).then(() => runRastroTools(win)).then(() => shots(win)).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
+  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).then(() => runUi(win)).then(() => runTools(win)).then(() => runRastroTools(win)).then(() => runAgentControl(win)).then(() => shots(win)).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
     const fails = results.filter((r) => !r[1]);
     log(`RESULTADO: ${results.length - fails.length}/${results.length} OK`);
     process.exitCode = fails.length ? 1 : 0;
@@ -132,6 +139,7 @@ async function run(win) {
   // ---------------------------------------------------------------- temporales
   const tid = await call('newTemporaryTab', `http://127.0.0.1:${PORT}/eco?temporal`);
   await waitWc((u) => u.includes('temporal'));
+  await sleep(400);
   let st = await state();
   const tTab = st.tabs.find((t) => t.id === tid);
   let d = await data();
@@ -513,4 +521,175 @@ async function runRastroTools(win) {
   await sleep(300);
   check('sin pausas, la petición pasa directo', (await w.executeJavaScript(`fetch('/api/eco', { method: 'POST', body: 'y' }).then((r) => r.json()).then((j) => j.body)`)) === 'y');
   await call('mcpSet', { mcpEnabled: false });
+}
+
+async function runAgentControl(win) {
+  const ui = (c) => win.webContents.executeJavaScript(c);
+  const call = (m, ...a) => ui(`kapsula.call(${JSON.stringify(m)}, ...${JSON.stringify(a)})`);
+  const B = `http://127.0.0.1:${PORT}`;
+  const wcOf = (suffix) => webContents.getAllWebContents().find((x) => !x.isDestroyed() && x.getURL().endsWith(suffix));
+  const cfg = await call('mcpSet', { mcpEnabled: true, mcpContainers: ['none'], mcpConfirm: 'never', mcpBringToFront: false });
+  await sleep(400);
+  let id = 0;
+  const rpc = async (method, params) => {
+    const rr = await fetch(cfg.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + cfg.token }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
+    return JSON.parse(await rr.text());
+  };
+  const tool = async (name, args = {}) => {
+    const rr = await rpc('tools/call', { name, arguments: args });
+    const content = rr.result?.content || [];
+    const t = content.map((c) => c.text || '').join('\n') || JSON.stringify(rr);
+    let j = null;
+    try { j = JSON.parse(t); } catch { /* texto */ }
+    return { text: t, json: j, isError: !!rr.result?.isError, image: content.find((c) => c.type === 'image') };
+  };
+  const tabIdOf = (r) => (r.text.match(/Pestaña ([0-9a-f-]{36})/) || [])[1];
+  const contOf = (r) => (r.text.match(/contenedor: (\S+)/) || [])[1];
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+  const names = (await rpc('tools/list', {})).result.tools.map((t) => t.name);
+  check('herramientas de control nuevas', ['clear_storage', 'create_container', 'set_proxy', 'delete_container', 'get_cookies', 'set_cookies', 'accept_cookies', 'wait_network_idle'].every((n) => names.includes(n)), names.join(','));
+
+  // ---- segundo plano: el usuario tiene otra pestaña delante
+  const userTab = await call('newTab', { url: `${B}/eco`, containerId: null });
+  await sleep(800);
+  const o = await tool('open_tab', { url: `${B}/anim`, container: 'none' });
+  const bg = tabIdOf(o);
+  const st = JSON.parse(await ui('JSON.stringify(S.tabs)'));
+  check('open_tab no roba el foco', bg && st.selectedId === userTab, `${st.selectedId} vs ${userTab}`);
+  const aw = wcOf('/anim');
+  const r1 = Number(await aw.executeJavaScript('document.getElementById("r").textContent'));
+  await sleep(500);
+  const r2 = Number(await aw.executeJavaScript('document.getElementById("r").textContent'));
+  check('la pestaña en segundo plano se sigue dibujando', r2 > r1 + 5, `${r1} → ${r2}`);
+  const c1 = await tool('click', { tab_id: bg, selector: '#b' });
+  check('clic en segundo plano', !c1.isError && (await aw.executeJavaScript('document.getElementById("b").textContent')) === 'clic 1', c1.text.slice(0, 100));
+  const sh = await tool('screenshot', { tab_id: bg });
+  const png = sh.image ? Buffer.from(sh.image.data, 'base64') : Buffer.alloc(0);
+  check('captura en segundo plano (no vacía)', png.length > 2000, `${png.length} bytes`);
+  check('sigue sin robar el foco', JSON.parse(await ui('JSON.stringify(S.tabs.selectedId)')) === userTab);
+  await ui(`openPanel('settings')`);
+  await sleep(400);
+  const sh2 = await tool('screenshot', { tab_id: bg });
+  check('captura con un panel abierto', sh2.image && Buffer.from(sh2.image.data, 'base64').length > 2000, sh2.text.slice(0, 120));
+  const shf = await tool('screenshot', { tab_id: bg, full_page: true });
+  check('captura de página completa', shf.image && Buffer.from(shf.image.data, 'base64').length > 2000);
+  await ui('closePanel()');
+
+  // ---- wait_for estructurado
+  const wf = await tool('wait_for', { tab_id: bg, selector: '#no-existe', timeout_ms: 600 });
+  check('wait_for: el tiempo agotado no es error', !wf.isError && wf.json?.found === false && wf.json.reason === 'timeout', wf.text);
+  const wf2 = await tool('wait_for', { tab_id: bg, selector: '#b', visible: true });
+  check('wait_for: visible', wf2.json?.found === true);
+  await aw.executeJavaScript('setTimeout(() => document.getElementById("b").remove(), 300)');
+  const wf3 = await tool('wait_for', { tab_id: bg, selector: '#b', gone: true, timeout_ms: 3000 });
+  check('wait_for: gone', wf3.json?.found === true && wf3.json.waitedMs >= 200, wf3.text);
+
+  // ---- wait_network_idle
+  const sp = await tool('open_tab', { url: `${B}/slowpage`, container: 'none' });
+  const spId = tabIdOf(sp);
+  const ni0 = await tool('wait_network_idle', { tab_id: spId, timeout_ms: 400, idle_ms: 300 });
+  check('wait_network_idle: tiempo agotado con pendientes', !ni0.isError && ni0.json?.idle === false && ni0.json.pending?.some((p) => p.url.includes('/lento')), ni0.text.slice(0, 200));
+  const ni = await tool('wait_network_idle', { tab_id: spId, idle_ms: 300 });
+  check('wait_network_idle: espera a la petición lenta', ni.json?.idle === true && (await wcOf('/slowpage').executeJavaScript('document.getElementById("r").textContent')) === 'listo', ni.text);
+
+  // ---- contenedor efímero
+  const e1 = await tool('open_tab', { url: `${B}/setck`, ephemeral: true });
+  const e1Tab = tabIdOf(e1);
+  const e1Cont = contOf(e1);
+  await sleep(400);
+  const data1 = JSON.parse(await ui('JSON.stringify(S.data.containers)'));
+  check('open_tab ephemeral crea un contenedor temporal del agente', data1.some((c) => c.id === e1Cont && c.temporary && c.agent), e1.text);
+  const e2 = await tool('open_tab', { url: `${B}/eco`, ephemeral: true });
+  const eco2 = await tool('read_page', { tab_id: tabIdOf(e2) });
+  check('otro efímero no ve sus cookies', !eco2.text.includes('ses=abc123'), eco2.text.slice(0, 200));
+  const gc = await tool('get_cookies', { tab_id: e1Tab });
+  const ses = gc.json?.cookies?.find((c) => c.name === 'ses');
+  check('get_cookies lee también las httpOnly', ses && ses.value === 'abc123' && ses.httpOnly === true, gc.text.slice(0, 200));
+  // copiar la sesión al segundo efímero
+  const sc = await tool('set_cookies', { tab_id: tabIdOf(e2), cookies: gc.json.cookies.map((c) => ({ ...c, url: B + '/' })) });
+  check('set_cookies copia la sesión', sc.json?.set === 2 && !sc.json.errors.length, sc.text);
+  await tool('reload', { tab_id: tabIdOf(e2) });
+  const eco3 = await tool('read_page', { tab_id: tabIdOf(e2) });
+  check('la sesión copiada llega al servidor', eco3.text.includes('ses=abc123'), eco3.text.slice(0, 200));
+  // clear_storage site
+  const cs = await tool('clear_storage', { tab_id: tabIdOf(e2), scope: 'site' });
+  check('clear_storage site', cs.json?.cleared?.startsWith('site:'), cs.text);
+  const gc2 = await tool('get_cookies', { tab_id: tabIdOf(e2) });
+  check('tras limpiar no quedan cookies del sitio', gc2.json?.count === 0, gc2.text.slice(0, 160));
+  await tool('close_tab', { tab_id: e1Tab });
+  await sleep(800);
+  const data2 = JSON.parse(await ui('JSON.stringify(S.data.containers)'));
+  check('al cerrar la pestaña efímera se borra su contenedor', !data2.some((c) => c.id === e1Cont));
+
+  // ---- contenedores propios con proxy
+  const cc = await tool('create_container', { name: 'Bot 1', proxy: `http://u:p@127.0.0.1:${PROXY_PORT}`, lang: 'fr-FR' });
+  const botId = cc.json?.created?.id;
+  check('create_container con proxy', botId && cc.json.created.createdByAgent && cc.json.created.proxy.includes('***@') && !cc.text.includes('u:p'), cc.text);
+  const pb = await tool('open_tab', { url: 'http://sitio.prueba/hola', container: botId });
+  const pbText = await tool('read_page', { tab_id: tabIdOf(pb) });
+  check('el contenedor del agente sale por su proxy', pbText.text.includes('via-proxy'), pbText.text.slice(0, 160));
+  const lc = await tool('list_containers');
+  check('list_containers marca los del agente', /Bot 1.*creado por el agente.*con proxy/.test(lc.text), lc.text);
+  const sp1 = await tool('set_proxy', { container: botId, proxy: '' });
+  check('set_proxy en su contenedor', !sp1.isError && sp1.json.updated.proxy === null, sp1.text);
+  const userCont = data2.find((c) => !c.agent && !c.temporary && c.name !== 'Agente');
+  const sp2 = await tool('set_proxy', { container: userCont.id, proxy: 'http://1.2.3.4:8080' });
+  check('set_proxy rechaza contenedores del usuario', sp2.isError, sp2.text);
+  const sp3 = await tool('set_proxy', { container: botId, proxy: 'esto no es un proxy' });
+  check('set_proxy valida el proxy', sp3.isError);
+  const dc2 = await tool('delete_container', { container: userCont.id });
+  check('delete_container rechaza contenedores del usuario', dc2.isError);
+  const dc = await tool('delete_container', { container: botId });
+  await sleep(400);
+  check('delete_container borra el suyo', !dc.isError && !JSON.parse(await ui('JSON.stringify(S.data.containers)')).some((c) => c.id === botId));
+  await call('mcpSet', { mcpManageContainers: false });
+  await sleep(300);
+  const cc2 = await tool('create_container', { name: 'No' });
+  check('el usuario puede prohibir crear contenedores', cc2.isError, cc2.text);
+  const eph = await tool('open_tab', { url: `${B}/eco`, ephemeral: true });
+  check('las pestañas efímeras siguen permitidas', !eph.isError && tabIdOf(eph), eph.text.slice(0, 120));
+  await call('mcpSet', { mcpManageContainers: true, mcpCookies: false });
+  await sleep(300);
+  const gc3 = await tool('get_cookies', { tab_id: tabIdOf(eph) });
+  check('el usuario puede prohibir las cookies', gc3.isError, gc3.text);
+  await call('mcpSet', { mcpCookies: true });
+  await sleep(300);
+
+  // ---- clear_storage del contenedor: pide permiso si no es del agente
+  await call('mcpSet', { mcpConfirm: 'sensitive' });
+  await sleep(300);
+  await tool('set_cookies', { container: 'none', cookies: [{ url: B + '/', name: 'borrame', value: '1' }] });
+  const ckTab = tabIdOf(await tool('open_tab', { url: `${B}/eco`, container: 'none' }));
+  const pend = await tool('clear_storage', { tab_id: ckTab, scope: 'container' });
+  check('limpiar un contenedor del usuario pide permiso', pend.json?.state === 'awaiting_user', pend.text);
+  await call('agentAnswer', pend.json.id, { ok: true });
+  const done = await tool('wait_user', { id: pend.json.id });
+  check('aprobado, limpia el contenedor', /container/.test(done.text), done.text.slice(0, 160));
+  const gc4 = await tool('get_cookies', { container: 'none', url: B });
+  check('el contenedor quedó sin cookies', gc4.json?.count === 0, gc4.text.slice(0, 160));
+  const eph2 = tabIdOf(await tool('open_tab', { url: `${B}/setck`, ephemeral: true }));
+  const cs2 = await tool('clear_storage', { tab_id: eph2, scope: 'container' });
+  check('en su contenedor temporal limpia sin preguntar', cs2.json?.cleared === 'container', cs2.text);
+  await call('mcpSet', { mcpConfirm: 'never' });
+
+  // ---- banners de cookies
+  const ct = tabIdOf(await tool('open_tab', { url: `${B}/consent`, container: 'none' }));
+  const rj = await tool('accept_cookies', { tab_id: ct, action: 'reject' });
+  check('accept_cookies reject por texto', rj.json?.clicked && wcOf('/consent').getTitle() === 'rechazado', rj.text);
+  const ct2 = tabIdOf(await tool('open_tab', { url: `${B}/consent`, container: 'none' }));
+  const ac = await tool('accept_cookies', { tab_id: ct2 });
+  check('accept_cookies accept por texto', ac.json?.clicked && webContents.getAllWebContents().some((w) => w.getURL().endsWith('/consent') && w.getTitle() === 'aceptado'), ac.text);
+  const fi = tabIdOf(await tool('open_tab', { url: `${B}/consent-iframe`, container: 'none' }));
+  const af = await tool('accept_cookies', { tab_id: fi });
+  await sleep(300);
+  check('accept_cookies dentro de un iframe de otro sitio (gestor conocido)', af.json?.clicked && /onetrust/.test(af.json.how) && wcOf('/consent-iframe').getTitle() === 'iframe-aceptado', af.text);
+  const none = await tool('accept_cookies', { tab_id: bg });
+  check('sin aviso: clicked false, no error', !none.isError && none.json?.clicked === false, none.text);
+
+  // ---- mostrar al frente si el usuario lo pide
+  await call('mcpSet', { mcpBringToFront: true });
+  await sleep(300);
+  await tool('scroll', { tab_id: bg, direction: 'down' });
+  check('con «mostrar al frente» la pestaña del agente pasa al frente', JSON.parse(await ui('JSON.stringify(S.tabs.selectedId)')) === bg);
+  await call('mcpSet', { mcpEnabled: false, mcpBringToFront: false });
 }
