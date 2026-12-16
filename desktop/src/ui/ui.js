@@ -654,6 +654,7 @@ function mainMenu() {
     { label: 'Nueva pestaña', icon: 'add', key: 'Ctrl+T', onClick: () => call('newTab', {}) },
     { label: 'Nueva pestaña en…', icon: 'containers', onClick: () => containerPicker($('#btn-menu'), { title: 'Nueva pestaña en…', onPick: (cid, p) => call('newTab', { containerId: cid, private: p }) }) },
     { label: 'Nueva pestaña privada', icon: 'private', key: 'Ctrl+Mayús+N', onClick: () => call('newTab', { private: true }) },
+    { label: 'Nueva pestaña temporal', icon: 'timer', key: 'Ctrl+Alt+T', onClick: () => call('newTemporaryTab') },
     'sep',
     { label: 'Favoritos', icon: 'bookmark', key: 'Ctrl+Mayús+B', onClick: () => openPanel('bookmarks') },
     { label: 'Historial', icon: 'history', key: 'Ctrl+H', onClick: () => openPanel('history') },
@@ -777,7 +778,7 @@ function panelContainers() {
   const rows = [
     h('div', { class: 'item' }, cbadge(lookOf(null, false)), h('div', { class: 'main' }, h('div', { class: 't' }, 'Sin contenedor'), h('div', { class: 's' }, 'Sesión predeterminada')), h('div', { class: 'acts show' }, fireBtn(null, 'Sin contenedor'))),
     ...S.data.containers.map((c, i) => h('div', { class: 'item' }, cbadge(c),
-      h('div', { class: 'main' }, h('div', { class: 't' }, c.name), h('div', { class: 's' }, `${counts[c.id] || 0} reglas${c.id === S.data.settings.mcpAgentContainerId ? ' · usado por el agente de IA' : ''}`)),
+      h('div', { class: 'main' }, h('div', { class: 't' }, c.name), h('div', { class: 's' }, [`${counts[c.id] || 0} reglas`, ...containerTags(c), c.id === S.data.settings.mcpAgentContainerId ? 'usado por el agente de IA' : null].filter(Boolean).join(' · '))),
       h('div', { class: 'acts show' },
         h('button', { class: 'icon-btn', title: 'Subir', disabled: i === 0, onclick: () => call('moveContainer', c.id, -1) }, ic('up')),
         h('button', { class: 'icon-btn', title: 'Bajar', disabled: i === S.data.containers.length - 1, onclick: () => call('moveContainer', c.id, 1) }, ic('down')),
@@ -791,15 +792,27 @@ function panelContainers() {
           if (await confirmDialog(`Eliminar «${c.name}»`, 'Se cerrarán sus pestañas y se borrarán sus cookies, datos, reglas e historial. No se puede deshacer.', 'Eliminar', true)) call('deleteContainer', c.id);
         } }, ic('delete'))))),
   ];
+  const presets = h('div', { class: 'chips' });
+  call('containerOptions').then((o) => presets.replaceChildren(...o.presets.map((p) => h('button', { class: 'chip' + (p.active ? ' selected' : ''), '--cc': p.color, title: p.domains.join(', '), onclick: async () => {
+    if (await confirmDialog(`Aislar ${p.name}`, `Se ${p.active ? 'actualizará' : 'creará'} el contenedor «${p.name}» con reglas para ${p.domains.join(', ')}. Los enlaces a otros sitios saldrán del contenedor, así ${p.name} no te sigue por la web. Tendrás que iniciar sesión de nuevo en ${p.name} dentro del contenedor.`, 'Aislar')) call('applyIsolationPreset', p.key);
+  } }, p.active ? ic('check') : ic('shield'), p.name))));
   return panelShell('Contenedores', [
+    h('button', { class: 'btn', title: 'Contenedor nuevo que se borra con todos sus datos al cerrar su última pestaña', onclick: () => {
+      closePanel();
+      call('newTemporaryTab');
+    } }, ic('timer'), 'Pestaña temporal'),
     h('button', { class: 'btn danger', onclick: async () => {
       if (await confirmDialog('Limpiar todo', 'Se cerrarán todas las pestañas y se borrarán las sesiones de todos los contenedores (cookies, almacenamiento, caché). Los contenedores y sus reglas se conservan.', 'Limpiar todo', true)) fireAnimation(() => call('fireAll', false));
     } }, ic('fire'), 'Limpiar todo'),
     h('button', { class: 'btn primary', onclick: () => editContainer(null) }, ic('add'), 'Nuevo contenedor'),
-  ], h('p', { class: 'dim' }, 'Cada contenedor tiene su propia sesión: cookies, localStorage, IndexedDB, caché y service workers aislados. Favoritos, historial y ajustes se comparten.'), h('div', { class: 'list' }, rows));
+  ], h('p', { class: 'dim' }, 'Cada contenedor tiene su propia sesión: cookies, localStorage, IndexedDB, caché y service workers aislados. Favoritos, historial y ajustes se comparten.'), h('div', { class: 'list' }, rows),
+    h('div', { class: 'section-label', style: { marginTop: '22px' } }, 'aislamiento listo para usar'),
+    h('p', { class: 'dim small' }, 'Un toque crea un contenedor aislado con las reglas de todos los dominios del servicio. Lo que abras desde ahí hacia otros sitios sale del contenedor.'),
+    presets);
 }
 
-function editContainer(c) {
+async function editContainer(c) {
+  const opts = await call('containerOptions');
   let color = c?.color || CONTAINER_COLORS[S.data.containers.length % CONTAINER_COLORS.length];
   let iconName = c?.icon || 'fingerprint';
   const name = h('input', { type: 'text', value: c?.name || '', placeholder: 'Nombre', maxlength: '40' });
@@ -821,9 +834,44 @@ function editContainer(c) {
     }));
   };
   paint();
+  // identidad
+  const ua = h('select', {}, h('option', { value: '' }, 'Predeterminado (Chrome en este equipo)'),
+    ...opts.ua.map((o) => h('option', { value: o.key, selected: c?.ua === o.key }, o.label)),
+    h('option', { value: 'custom', selected: c?.ua === 'custom' }, 'Personalizado…'));
+  const uaCustom = h('input', { type: 'text', value: c?.uaCustom || '', placeholder: 'Mozilla/5.0 …', hidden: c?.ua !== 'custom' });
+  ua.addEventListener('change', () => (uaCustom.hidden = ua.value !== 'custom'));
+  const lang = h('input', { type: 'text', value: c?.lang || '', placeholder: 'predeterminado', list: 'k-langs', style: { width: '150px' } });
+  const tz = h('input', { type: 'text', value: c?.tz || '', placeholder: 'la del equipo', list: 'k-tz', style: { width: '230px' } });
+  const lists = h('div', {}, h('datalist', { id: 'k-langs' }, ...opts.langs.map((l) => h('option', { value: l }))), h('datalist', { id: 'k-tz' }, ...opts.timezones.map((t) => h('option', { value: t }))));
+  // proxy
+  const proxy = h('input', { type: 'text', value: c?.proxy || '', placeholder: 'socks5://host:1080 · http://usuario:clave@host:8080 · pac+https://…/proxy.pac', style: { width: '100%' } });
+  const bypass = h('input', { type: 'text', value: c?.proxyBypass || '', placeholder: 'sin proxy para: *.empresa.lan, 10.0.0.0/8', style: { width: '100%' } });
+  const proxyMsg = h('div', { class: 's small dim' });
+  const checkProxy = async () => {
+    if (!proxy.value.trim()) return (proxyMsg.textContent = 'Sin proxy: el contenedor usa la conexión del sistema.');
+    const r = await call('checkProxy', proxy.value);
+    proxyMsg.textContent = r.ok ? `Proxy ${r.label}${r.auth ? ' con usuario y contraseña' : ''}` : 'Dirección no válida (ejemplo: socks5://127.0.0.1:1080)';
+    proxyMsg.style.color = r.ok ? '' : 'var(--red)';
+    return r.ok;
+  };
+  proxy.addEventListener('input', checkProxy);
+  checkProxy();
+  const isolated = h('input', { type: 'checkbox', checked: !!c?.isolated });
+  const adv = h('details', { class: 'adv', open: !!(c && (c.ua || c.lang || c.tz || c.proxy || c.isolated)) },
+    h('summary', {}, 'Identidad, proxy y aislamiento'),
+    h('div', { class: 'section-label' }, 'identidad'),
+    h('p', { class: 'dim small' }, 'Cómo se presenta este contenedor a los sitios. El motor sigue siendo Chromium: solo cambia lo que se anuncia.'),
+    h('label', { class: 'field' }, h('span', {}, 'navegador'), ua), uaCustom,
+    h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', {}, 'idioma'), lang), h('label', { class: 'field' }, h('span', {}, 'zona horaria'), tz)),
+    h('div', { class: 'section-label' }, 'proxy'),
+    h('label', { class: 'field' }, h('span', {}, 'servidor'), proxy), bypass, proxyMsg,
+    h('div', { class: 'section-label' }, 'aislamiento'),
+    h('label', { class: 'row small' }, isolated, 'Aislar: los enlaces a sitios sin regla hacia este contenedor se abren fuera de él'),
+    lists);
   dialog({
     title: c ? 'Editar contenedor' : 'Nuevo contenedor',
-    body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'nombre'), name), h('div', { class: 'field' }, h('span', {}, 'color'), pal), h('div', { class: 'field' }, h('span', {}, 'ícono'), icons)),
+    width: 560,
+    body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'nombre'), name), h('div', { class: 'field' }, h('span', {}, 'color'), pal), h('div', { class: 'field' }, h('span', {}, 'ícono'), icons), adv),
     actions: [
       { label: 'Cancelar' },
       { label: c ? 'Guardar' : 'Crear', cls: 'primary', onClick: async () => {
@@ -831,11 +879,26 @@ function editContainer(c) {
           name.focus();
           return false;
         }
-        if (c) await call('updateContainer', c.id, { name: name.value, color, icon: iconName });
-        else await call('createContainer', name.value, color, iconName);
+        if (proxy.value.trim() && !(await checkProxy())) {
+          adv.open = true;
+          proxy.focus();
+          return false;
+        }
+        const extra = { ua: ua.value, uaCustom: uaCustom.value, lang: lang.value, tz: tz.value, proxy: proxy.value, proxyBypass: bypass.value, isolated: isolated.checked };
+        if (c) await call('updateContainer', c.id, { name: name.value, color, icon: iconName, ...extra });
+        else await call('createContainer', name.value, color, iconName, extra);
       } },
     ],
   });
+}
+
+function containerTags(c) {
+  const t = [];
+  if (c.temporary) t.push('temporal');
+  if (c.isolated) t.push('aislado');
+  if (c.proxy) t.push('proxy');
+  if (c.ua || c.lang || c.tz) t.push('identidad propia');
+  return t;
 }
 
 // reglas
@@ -1023,9 +1086,27 @@ function panelSettings() {
             }
             refreshPanel();
           } }, 'Buscar')))),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'respaldo'),
+      setting('Exportar e importar', 'Un archivo JSON con contenedores (identidad y proxy sin contraseñas), reglas, favoritos, scripts y ajustes. No incluye cookies, historial ni el token del agente. Al importar se suma a lo que tienes.',
+        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => backupDialog('export') }, 'Exportar…'), h('button', { class: 'btn', onclick: () => backupDialog('import') }, 'Importar…')))),
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'acerca de'),
       h('p', { class: 'mono small dim', style: { padding: '0 10px', lineHeight: 1.7 } }, `Kapsula ${S.info.version} · Electron ${S.info.versions.electron} · Chromium ${S.info.versions.chrome}`, h('br'), S.info.credits)),
   );
+}
+
+function backupDialog(mode) {
+  const parts = [['containers', 'Contenedores y reglas'], ['bookmarks', 'Favoritos'], ['scripts', 'Scripts de usuario'], ['settings', 'Ajustes y sitios con el escudo apagado']];
+  const boxes = parts.map(([k, label]) => [k, h('input', { type: 'checkbox', checked: true }), label]);
+  dialog({
+    title: mode === 'export' ? 'Exportar respaldo' : 'Importar respaldo',
+    body: h('div', {}, ...boxes.map(([, b, label]) => h('label', { class: 'row small', style: { margin: '6px 0' } }, b, label)),
+      h('p', { class: 'dim small' }, mode === 'export' ? 'Las contraseñas de los proxies y el token del agente nunca se exportan.' : 'Los scripts importados entran desactivados. El agente de IA y Rastro no se encienden desde un archivo.')),
+    actions: [{ label: 'Cancelar' }, { label: mode === 'export' ? 'Exportar' : 'Elegir archivo', cls: 'primary', onClick: () => {
+      const sections = boxes.filter(([, b]) => b.checked).map(([k]) => k);
+      if (!sections.length) return false;
+      call(mode === 'export' ? 'exportBackup' : 'importBackup', sections);
+    } }],
+  });
 }
 
 // listas de filtros

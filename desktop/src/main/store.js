@@ -50,6 +50,22 @@ const MAX_DOWNLOADS = 500;
 
 const newId = () => crypto.randomUUID();
 
+/** Campos opcionales de un contenedor: identidad, proxy, aislamiento y temporal. */
+function applyContainerPatch(c, p) {
+  const str = (v, max = 400) => String(v ?? '').trim().slice(0, max);
+  if ('ua' in p) c.ua = str(p.ua, 40);
+  if ('uaCustom' in p) c.uaCustom = str(p.uaCustom);
+  if ('lang' in p) c.lang = str(p.lang, 20);
+  if ('tz' in p) c.tz = str(p.tz, 60);
+  if ('proxy' in p) c.proxy = str(p.proxy, 500);
+  if ('proxyBypass' in p) c.proxyBypass = str(p.proxyBypass, 1000);
+  if ('isolated' in p) c.isolated = !!p.isolated;
+  if ('temporary' in p) c.temporary = !!p.temporary;
+  if ('preset' in p) c.preset = str(p.preset, 40);
+  for (const k of ['ua', 'uaCustom', 'lang', 'tz', 'proxy', 'proxyBypass', 'preset']) if (c[k] === '') delete c[k];
+  for (const k of ['isolated', 'temporary']) if (c[k] === false) delete c[k];
+}
+
 class Store extends EventEmitter {
   constructor(dir) {
     super();
@@ -141,8 +157,9 @@ class Store extends EventEmitter {
     this.setSetting('seeded', true);
   }
 
-  createContainer(name, color, icon) {
+  createContainer(name, color, icon, extra = {}) {
     const c = { id: newId(), name: String(name).trim() || 'Contenedor', color, icon, createdAt: Date.now() };
+    applyContainerPatch(c, extra);
     this.data.containers.push(c);
     this.save('containers');
     return c;
@@ -154,8 +171,15 @@ class Store extends EventEmitter {
     if (patch.name != null) c.name = String(patch.name).trim() || c.name;
     if (patch.color) c.color = patch.color;
     if (patch.icon) c.icon = patch.icon;
+    applyContainerPatch(c, patch);
     this.save('containers');
+    this.emit('container-updated', c);
     return c;
+  }
+
+  /** Contenedores temporales: se borran al cerrar su última pestaña y al iniciar. */
+  get temporaryContainers() {
+    return this.data.containers.filter((c) => c.temporary);
   }
 
   /** Elimina el contenedor, sus reglas y su historial. */
@@ -196,6 +220,11 @@ class Store extends EventEmitter {
   deleteRule(id) {
     this.data.rules = this.data.rules.filter((r) => r.id !== id);
     this.save('rules');
+  }
+
+  /** ¿El host es de un sitio con regla hacia ese contenedor? */
+  belongsTo(host, containerId) {
+    return !!host && this.data.rules.some((r) => r.containerId === containerId && (host === r.domain || (r.includeSubdomains && host.endsWith('.' + r.domain))));
   }
 
   ruleContainerFor(host) {
@@ -369,4 +398,4 @@ class Store extends EventEmitter {
   }
 }
 
-module.exports = { Store, DEFAULT_SETTINGS, newId };
+module.exports = { applyContainerPatch, Store, DEFAULT_SETTINGS, newId };

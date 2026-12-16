@@ -13,7 +13,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "dist:win": "electron-builder --win portable --x64 && node build/make-installer.js",
-    "test:e2e": "electron test/e2e/app && electron test/e2e/app agente"
+    "test:e2e": "electron test/e2e/app && electron test/e2e/app agente && electron test/e2e/app funciones"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "2.20.3",
