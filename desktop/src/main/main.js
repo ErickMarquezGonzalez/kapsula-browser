@@ -191,14 +191,55 @@ if (process.argv.includes('--mcp-stdio')) {
     });
   });
 
-  // Comprobación automática (solo si el usuario la activó): al iniciar y una vez al día.
+  // Actualizaciones: busca al iniciar y cada 6 h; la versión instalada descarga, verifica e instala al cerrar.
+  const updater = { state: 'idle', info: null, file: null, progress: 0, error: null, installing: false };
+  const canSelfUpdate = () => process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE;
+  const updateView = () => ({ state: updater.state, latest: updater.info?.latest || null, current: app.getVersion(), progress: updater.progress, error: updater.error, selfUpdate: canSelfUpdate(), url: updater.info?.url || updates.PAGE });
+  const pushUpdate = () => send('update-state', updateView());
+  async function downloadUpdate(info) {
+    if (!canSelfUpdate() || !store.settings.autoUpdate || !info?.available) return;
+    if (updater.state === 'downloading' || (updater.state === 'ready' && updater.info?.latest === info.latest)) return;
+    updater.info = info;
+    updater.state = 'downloading';
+    updater.progress = 0;
+    updater.error = null;
+    pushUpdate();
+    let last = 0;
+    try {
+      updater.file = await updates.download(info, path.join(app.getPath('userData'), 'actualizaciones'), (got, total) => {
+        updater.progress = total ? Math.round((got / total) * 100) : 0;
+        if (Date.now() - last > 1000) {
+          last = Date.now();
+          pushUpdate();
+        }
+      });
+      updater.state = 'ready';
+      pushUpdate();
+      toast(`Kapsula ${info.latest} está lista: se instalará al cerrar Kapsula (o reinicia ahora desde la barra).`);
+    } catch (e) {
+      updater.state = 'error';
+      updater.error = e.message;
+      pushUpdate();
+    }
+  }
+  async function checkForUpdates() {
+    store.setSetting('lastUpdateCheck', Date.now());
+    const r = await updates.check(app.getVersion());
+    if (r.available) {
+      updater.info = updater.state === 'idle' || updater.state === 'error' ? r : updater.info;
+      if (canSelfUpdate() && store.settings.autoUpdate) downloadUpdate(r);
+      else {
+        updater.state = updater.state === 'idle' ? 'available' : updater.state;
+        updater.info = r;
+        pushUpdate();
+      }
+    }
+    return { ...r, ...updateView() };
+  }
   function autoCheckUpdates() {
     const run = () => {
-      if (!store.settings.checkUpdates || Date.now() - (store.settings.lastUpdateCheck || 0) < 20 * 3600 * 1000) return;
-      store.setSetting('lastUpdateCheck', Date.now());
-      updates.check(app.getVersion()).then((r) => {
-        if (r.available) send('update-available', r);
-      }).catch(() => {});
+      if (!store.settings.checkUpdates || Date.now() - (store.settings.lastUpdateCheck || 0) < 6 * 3600 * 1000) return;
+      checkForUpdates().catch(() => {});
     };
     setTimeout(run, 15000);
     setInterval(run, 3600 * 1000).unref();
@@ -214,6 +255,15 @@ if (process.argv.includes('--mcp-stdio')) {
     callback(cred.user, cred.pass);
   });
   app.on('before-quit', () => {
+    // Instala la versión ya descargada y verificada al cerrar (el instalador espera a que Kapsula termine).
+    if (updater.state === 'ready' && updater.file && !updater.installing && store?.settings.autoUpdate) {
+      updater.installing = true;
+      try {
+        updates.install(updater.file, { relaunch: false });
+      } catch (e) {
+        console.error(e);
+      }
+    }
     if (mcp) {
       mcp.stop();
       mcp.history.flush();
@@ -312,6 +362,8 @@ if (process.argv.includes('--mcp-stdio')) {
     init: () => ({
       platform: process.platform,
       version: app.getVersion(),
+      selfUpdate: canSelfUpdate(),
+      portable: !!process.env.PORTABLE_EXECUTABLE_FILE,
       versions: { electron: process.versions.electron, chrome: process.versions.chrome },
       engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, label: e.label })),
       data: dataSnapshot(),
@@ -740,9 +792,14 @@ if (process.argv.includes('--mcp-stdio')) {
       return r.filePaths[0];
     },
     mcpOpenUploadDir: () => store.settings.mcpUploadDir && shell.openPath(store.settings.mcpUploadDir),
-    checkUpdates: async () => {
-      store.setSetting('lastUpdateCheck', Date.now());
-      return updates.check(app.getVersion());
+    checkUpdates: () => checkForUpdates(),
+    updateState: () => updateView(),
+    updateNow: () => {
+      if (updater.state !== 'ready' || !updater.file) return false;
+      updater.installing = true;
+      updates.install(updater.file, { relaunch: true });
+      setTimeout(() => app.quit(), 300);
+      return true;
     },
     openUpdatePage: (url) => tabs.openTab({ url: url && url.startsWith('https://github.com/') ? url : updates.PAGE }),
     mcpRegenerateToken: () => {

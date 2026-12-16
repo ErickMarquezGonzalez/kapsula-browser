@@ -1317,21 +1317,25 @@ function panelSettings() {
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'navegador predeterminado'),
       setting('Usar Kapsula para abrir enlaces', S.info.platform === 'win32' ? 'Abre la configuración de Windows: elige Kapsula como navegador web.' : 'Registra Kapsula para abrir enlaces http y https.', h('button', { class: 'btn', onclick: () => call('makeDefaultBrowser') }, 'Hacer predeterminado'))),
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'actualizaciones'),
-      setting('Buscar versiones nuevas automáticamente', 'Consulta la página de versiones de Kapsula en GitHub una vez al día. Desactivado por defecto: es una conexión a un servidor externo. No se descarga nada sin que lo pidas.', sw(!!s.checkUpdates, (v) => setS('checkUpdates', v))),
-      setting('Buscar ahora', S.update ? (S.update.error ? 'No se pudo comprobar: ' + S.update.error : S.update.available ? `Hay una versión nueva: ${S.update.latest} (tienes ${S.update.current})` : `Tienes la última versión (${S.update.current})`) : `Última comprobación: ${fmtDate(s.lastUpdateCheck)}`,
-        h('div', { class: 'row' },
-          S.update?.available ? h('button', { class: 'btn primary', onclick: () => {
-            closePanel();
-            call('openUpdatePage', S.update.url);
-          } }, 'Descargar') : null,
-          h('button', { class: 'btn', onclick: async () => {
-            try {
-              S.update = await call('checkUpdates');
-            } catch (e) {
-              S.update = { error: String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, '') };
-            }
-            refreshPanel();
-          } }, 'Buscar')))),
+      setting('Buscar versiones nuevas', 'Consulta las versiones de Kapsula en GitHub al iniciar y cada 6 horas.', sw(!!s.checkUpdates, (v) => setS('checkUpdates', v))),
+      S.info.selfUpdate ? setting('Actualizar automáticamente', 'Descarga la versión nueva en segundo plano, comprueba que el archivo sea el publicado (SHA-256) y la instala al cerrar Kapsula. Tus datos, pestañas y ajustes se conservan.', sw(s.autoUpdate !== false, (v) => setS('autoUpdate', v)))
+        : setting('Actualizar automáticamente', S.info.portable ? 'La versión portable no puede reemplazarse a sí misma: te avisa y abre la descarga. Usa el instalador para tener actualizaciones automáticas.' : 'Solo en la versión instalada de Windows.', null),
+      setting('Estado', updateText(), h('div', { class: 'row' },
+        S.updateState?.state === 'ready' ? h('button', { class: 'btn primary', onclick: () => call('updateNow') }, 'Reiniciar y actualizar') : null,
+        S.updateState?.state === 'available' ? h('button', { class: 'btn primary', onclick: () => {
+          closePanel();
+          call('openUpdatePage', S.updateState.url);
+        } }, 'Descargar') : null,
+        h('button', { class: 'btn', onclick: async () => {
+          try {
+            const r = await call('checkUpdates');
+            S.updateState = r;
+            if (!r.available) S.updateState = { ...r, state: 'latest' };
+          } catch (e) {
+            S.updateState = { state: 'error', error: String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, '') };
+          }
+          refreshPanel();
+        } }, 'Buscar ahora')))),
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'respaldo'),
       setting('Exportar e importar', 'Un archivo JSON con contenedores (identidad y proxy sin contraseñas), reglas, favoritos, scripts y ajustes. No incluye cookies, historial ni el token del agente. Al importar se suma a lo que tienes.',
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => backupDialog('export') }, 'Exportar…'), h('button', { class: 'btn', onclick: () => backupDialog('import') }, 'Importar…')))),
@@ -1951,6 +1955,18 @@ async function panelInterceptor() {
 }
 
 // ------------------------------------------------------------------ eventos
+function updateText() {
+  const u = S.updateState;
+  const s = S.data.settings;
+  if (!u || u.state === 'idle') return `Tienes la versión ${S.info.version} · última comprobación: ${fmtDate(s.lastUpdateCheck)}`;
+  if (u.state === 'latest') return `Tienes la última versión (${S.info.version})`;
+  if (u.state === 'downloading') return `Descargando Kapsula ${u.latest}… ${u.progress || 0} %`;
+  if (u.state === 'ready') return `Kapsula ${u.latest} está lista` + (s.autoUpdate !== false ? ': se instalará al cerrar Kapsula.' : '. Pulsa «Reiniciar y actualizar».');
+  if (u.state === 'available') return `Hay una versión nueva: ${u.latest} (tienes ${S.info.version})`;
+  if (u.state === 'error') return 'No se pudo actualizar: ' + (u.error || 'error desconocido');
+  return '';
+}
+
 function renderNoteBar() {
   const bar = $('#notebar');
   const t = sel();
@@ -1960,13 +1976,15 @@ function renderNoteBar() {
     h('button', { class: 'btn primary', onclick: () => stopRecordingDialog() }, 'Detener y guardar'),
     h('button', { class: 'btn ghost', onclick: () => call('recStop', true) }, 'Descartar'));
   const icp = S.tabs.interceptor;
+  if (S.updateState?.state === 'ready') notes.push(h('span', { class: 'note' }, `Kapsula ${S.updateState.latest} está lista`),
+    h('button', { class: 'btn primary', onclick: () => call('updateNow') }, 'Reiniciar y actualizar'));
   if (icp?.paused) notes.push(h('span', { class: 'note rec' }, `${icp.paused} ${icp.paused === 1 ? 'petición en pausa' : 'peticiones en pausa'}`),
     h('button', { class: 'btn primary', onclick: () => openPanel('interceptor') }, 'Revisar'));
   if (t?.emulation) notes.push(h('span', { class: 'note' }, ic('code'), 'emulando: ' + t.emulation),
     h('button', { class: 'btn ghost', onclick: () => emulationDialog() }, 'Cambiar'),
     h('button', { class: 'btn ghost', onclick: () => call('setEmulation', t.id, null) }, 'Quitar'));
   bar.hidden = !notes.length;
-  const key = JSON.stringify([rec, t?.id, t?.emulation, icp?.paused]);
+  const key = JSON.stringify([rec, t?.id, t?.emulation, icp?.paused, S.updateState?.state]);
   if (bar.dataset.key !== key) {
     bar.dataset.key = key;
     bar.replaceChildren(...notes);
@@ -2274,9 +2292,15 @@ async function init() {
     clearTimeout(histTimer);
     if (S.panel === 'agent-history') histTimer = setTimeout(renderPanel, 400);
   });
-  kapsula.on('update-available', (r) => {
-    S.update = r;
-    toast(`Kapsula ${r.latest} está disponible · Ajustes → Actualizaciones`);
+  kapsula.on('update-state', (st) => {
+    const was = S.updateState?.state;
+    S.updateState = st;
+    if (st.state === 'available' && was !== 'available') toast(`Kapsula ${st.latest} está disponible · Ajustes → Actualizaciones`);
+    renderNoteBar();
+    if (S.panel === 'settings') refreshPanel();
+  });
+  call('updateState').then((st) => {
+    S.updateState = st;
   });
   let rastroTimer;
   kapsula.on('rastro-status', (st) => {

@@ -181,7 +181,7 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
   rechaza). Comparar agrupa por método + origen + ruta + nombres de parámetros.
 - MCP: diálogos, subir archivos solo desde una carpeta autorizada, descargas, hover/select/drag/iframes,
   `ask_user`/`wait_user`, confirmaciones configurables, historial con capturas, puente `--mcp-stdio`.
-- Actualizaciones: consulta GitHub Releases (tag `windows-v*`) una vez al día y avisa; no descarga sola.
+- Actualizaciones: consulta GitHub Releases (tag `windows-v*`). Desde 1.3.0 ver «Actualización automática».
 - Pruebas e2e: `npm run test:e2e` (Rastro 50, agente 35, funciones 89 en 1.2.0).
 
 ## Windows 1.3.0 — control para varios agentes (pedido del usuario, lista de 8 mejoras)
@@ -201,3 +201,17 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - `wait_for` devuelve `{found, reason}` sin excepción (también gone/visible/url_includes); `wait_network_idle` cuenta
   peticiones del marco principal por CDP Network (ignora WebSocket/EventSource y las abiertas más de 15 s).
 - Pruebas: funciones e2e 130 (incluye todo lo anterior).
+
+## Actualización automática (1.3.0, pedido del usuario: no publicar a mano)
+- Publicar = subir la versión en `desktop/package.json` en `main`: el workflow crea el release `windows-v<v>` si no
+  existe (tag sobre ese commit) con Setup versionado, portable, `Kapsula-Setup.exe` (enlace fijo
+  `releases/latest/download/Kapsula-Setup.exe`) y `SHA256SUMS.txt`. Un tag manual sigue funcionando.
+- La app instalada (win32, empaquetada, no portable) consulta cada 6 h, descarga a `userData/actualizaciones`,
+  verifica el SHA-256 contra `SHA256SUMS.txt` (sin él no instala) y lanza `Kapsula-Setup-<v>.exe /S` en
+  `before-quit` (o `/S /RELAUNCH` con «Reiniciar y actualizar»). El NSIS en silencio espera hasta 30 s al cierre,
+  luego `taskkill`, y no recrea el acceso del escritorio. La portable solo avisa.
+- `checkUpdates`/`autoUpdate` se encienden una vez para todos al llegar a 1.3.0 (`updatesAuto130`).
+- La 1.2.0 no tiene actualizador: quien la tenga debe instalar 1.3.0 a mano una vez.
+- Sin firma de código: la actualización silenciosa no muestra SmartScreen (el instalador lo lanza la app), pero no
+  se pudo probar en un Windows real.
+

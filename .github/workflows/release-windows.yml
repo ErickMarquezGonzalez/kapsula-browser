@@ -1,12 +1,23 @@
-# Compila Kapsula para Windows en una máquina Windows de GitHub y sube el instalador y el portable a Releases.
-# Uso: crear un tag "windows-v<versión>" (por ejemplo windows-v1.1.2) cuya versión coincida con desktop/package.json.
-# También se puede lanzar a mano (Actions → "Kapsula para Windows" → Run workflow) para solo compilar.
+# Compila Kapsula para Windows en una máquina Windows de GitHub y la publica en Releases.
+# Publicar = subir la versión de desktop/package.json en main: si aún no existe el release
+# "windows-v<versión>", se crea solo (con su tag) y las copias instaladas se actualizan solas.
+# También sirve crear a mano un tag "windows-v<versión>" igual a package.json.
+# A mano (Actions → "Kapsula para Windows" → Run workflow) solo compila.
 name: Kapsula para Windows
 
 on:
   push:
+    branches: [main]
     tags: ['windows-v*']
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/release-windows.yml'
+      - '.github/release-notes-windows.md'
   workflow_dispatch:
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -37,13 +48,31 @@ jobs:
             exit 1
           fi
 
+      - name: ¿Hay que publicar?
+        id: pub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "publish=yes" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ] && ! gh release view "windows-v$v" > /dev/null 2>&1; then
+            echo "publish=yes" >> "$GITHUB_OUTPUT"
+            echo "Versión nueva $v: se publicará"
+          else
+            echo "publish=no" >> "$GITHUB_OUTPUT"
+            echo "windows-v$v ya existe (o ejecución manual): solo se compila"
+          fi
+
       - name: Instalar dependencias
         run: npm ci
 
       - name: Pruebas unitarias
         run: npm test
 
-      - name: Prueba de punta a punta de Rastro
+      - name: Pruebas de punta a punta (Rastro, agente, funciones)
         run: npm run test:e2e
         timeout-minutes: 10
 
@@ -61,15 +90,21 @@ jobs:
             desktop/dist/Kapsula-*-portable.exe
 
       - name: Publicar en Releases
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.pub.outputs.publish == 'yes'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v="${GITHUB_REF_NAME#windows-v}"
-          files=(dist/Kapsula-Setup-$v.exe dist/Kapsula-$v-portable.exe)
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          v="${{ steps.pub.outputs.version }}"
+          tag="windows-v$v"
+          cd dist
+          # Nombre fijo para el enlace permanente releases/latest/download/Kapsula-Setup.exe
+          cp "Kapsula-Setup-$v.exe" Kapsula-Setup.exe
+          sha256sum "Kapsula-Setup-$v.exe" "Kapsula-$v-portable.exe" Kapsula-Setup.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          files=("Kapsula-Setup-$v.exe" "Kapsula-$v-portable.exe" Kapsula-Setup.exe SHA256SUMS.txt)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "${files[@]}" --title "Kapsula $v para Windows" --notes-file ../.github/release-notes-windows.md --latest
+            gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "Kapsula $v para Windows" --notes-file ../../.github/release-notes-windows.md --latest
           fi

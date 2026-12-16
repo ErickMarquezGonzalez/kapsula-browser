@@ -8,9 +8,12 @@ Favoritos, historial, ajustes, buscador y descargas son comunes.
 Sin anuncios, sin rastreo y sin telemetría.
 
 ## Descargar
-**Windows 10/11 (64 bits):** en [Releases](https://github.com/erickmarquezgonzalez/kapsula-browser/releases/latest)
-- `Kapsula-Setup-<versión>.exe`: instalador (por usuario, no pide permisos de administrador).
-- `Kapsula-<versión>-portable.exe`: sin instalar, se ejecuta directo.
+**Windows 10/11 (64 bits):** [**descargar el instalador**](https://github.com/erickmarquezgonzalez/kapsula-browser/releases/latest/download/Kapsula-Setup.exe) (enlace fijo: siempre baja la versión más nueva).
+Se instala por usuario, sin permisos de administrador, y **se actualiza solo**: descarga la versión nueva en
+segundo plano, comprueba su SHA-256 y la instala al cerrar Kapsula.
+
+También en [Releases](https://github.com/erickmarquezgonzalez/kapsula-browser/releases/latest): el instalador con su
+número de versión y `Kapsula-<versión>-portable.exe` (sin instalar; solo avisa de versiones nuevas).
 
 Los ejecutables no están firmados con un certificado de código, así que la primera vez Windows SmartScreen
 muestra un aviso: «Más información» → «Ejecutar de todas formas».
@@ -118,7 +121,9 @@ Kapsula también existe para computadora (Electron, Windows 10/11 de 64 bits), c
   petición con cambios y copiarla como cURL, PowerShell, fetch o Python. Tú decides cuánto control le das.
   Ver [desktop/RASTRO.md](desktop/RASTRO.md).
 
-Kapsula busca versiones nuevas en GitHub Releases una vez al día (se puede apagar) y avisa; no descarga nada sola.
+Actualizaciones: Kapsula consulta GitHub Releases al iniciar y cada 6 horas. La versión instalada descarga la nueva,
+verifica su SHA-256 con `SHA256SUMS.txt` del release y la instala en silencio al cerrar (o con «Reiniciar y
+actualizar»). Ambas cosas se pueden apagar en Ajustes → Actualizaciones. La portable solo avisa.
 
 ```bash
 cd desktop
@@ -132,11 +137,11 @@ npm run dist:win     # dist/Kapsula-Setup-<versión>.exe y dist/Kapsula-<versió
 El instalador se compila con el `makensis` nativo que descarga electron-builder (no hace falta wine).
 
 ### Publicar una versión
-1. Sube la versión en `desktop/package.json` (por ejemplo `1.2.1`) y haz commit en `main`.
-2. Crea el tag `windows-v1.2.1` (en GitHub: Releases → «Draft a new release» → escribir el tag nuevo, o con
-   `git tag windows-v1.2.1 && git push origin windows-v1.2.1`).
-3. GitHub Actions ([release-windows.yml](.github/workflows/release-windows.yml)) corre las pruebas en Windows,
-   compila y sube el instalador y el portable al release.
+Solo hay que subir la versión en `desktop/package.json` (con `npm version 1.3.1 --no-git-tag-version`) y llevar el
+commit a `main`. GitHub Actions ([release-windows.yml](.github/workflows/release-windows.yml)) ve que el release
+`windows-v1.3.1` no existe, corre las pruebas en Windows, compila y lo publica con el instalador, el portable,
+`Kapsula-Setup.exe` (nombre fijo para el enlace permanente) y `SHA256SUMS.txt`. Las copias instaladas se
+actualizan solas. Los commits en `main` que no cambian la versión solo compilan y prueban.
 
 Créditos de la versión de Windows: [Electron](https://www.electronjs.org/) (MIT),
 [@ghostery/adblocker](https://github.com/ghostery/adblocker) (MPL 2.0),

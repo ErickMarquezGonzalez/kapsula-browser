@@ -35,7 +35,8 @@ const DEFAULT_SETTINGS = {
   mcpUploadDir: '',
   mcpHistory: true,
   mcpHistoryShots: false,
-  checkUpdates: false,
+  checkUpdates: true, // consulta GitHub Releases cada 6 h (pedido del usuario: que se actualice sola)
+  autoUpdate: true, // descarga, verifica (SHA-256) e instala al cerrar; solo la versión instalada
   lastUpdateCheck: 0,
   // Rastro (grabador de tráfico para agentes)
   spaces: [{ id: 'principal', name: 'Principal', color: '#39FF14', containerId: null }],
@@ -92,6 +93,11 @@ class Store extends EventEmitter {
       shield: this.read('shield', []),
       filterLists: this.read('filter-lists', null),
     };
+    // 1.3.0: el usuario pidió que Kapsula se actualice sola; antes la búsqueda venía apagada.
+    if (!this.data.settings.updatesAuto130) {
+      Object.assign(this.data.settings, { checkUpdates: true, autoUpdate: true, updatesAuto130: true });
+      this.save('settings');
+    }
   }
 
   read(name, fallback) {
