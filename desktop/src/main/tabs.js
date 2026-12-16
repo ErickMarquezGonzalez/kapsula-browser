@@ -105,6 +105,7 @@ class TabManager extends EventEmitter {
       fullscreen: this.fullscreen,
       canReopenClosed: this.closed.length > 0,
       rastro: this.rastroStatus ? this.rastroStatus() : null,
+      agent: this.agentStatus ? this.agentStatus() : null,
     };
   }
 
@@ -632,6 +633,28 @@ class TabManager extends EventEmitter {
     };
 
     wc.setWindowOpenHandler((d) => this.onWindowOpen(tab, d));
+    // «¿Salir de esta página?»: Electron cancela la salida en silencio si nadie decide. El agente lo
+    // recibe como diálogo (handle_dialog); el usuario, como una pregunta normal.
+    wc.on('will-prevent-unload', (e) => {
+      if (tab.agentLeaveOk && Date.now() - tab.agentLeaveOk < 15000) {
+        tab.agentLeaveOk = 0;
+        return e.preventDefault();
+      }
+      // Si se queda, la barra vuelve a mostrar la página actual (load() ya había puesto la nueva).
+      const stay = () => {
+        tab.url = wc.getURL();
+        tab.loading = false;
+        this.changed();
+      };
+      if (tab.agentAt && Date.now() - tab.agentAt < 4000) {
+        tab.agentDialog = { type: 'beforeunload', message: '', at: Date.now() };
+        return stay();
+      }
+      const { dialog } = require('electron');
+      const choice = dialog.showMessageBoxSync(this.win, { type: 'question', buttons: ['Salir', 'Quedarse'], defaultId: 1, cancelId: 1, title: 'Kapsula', message: '¿Salir de esta página?', detail: 'Es posible que los cambios que hiciste no se guarden.' });
+      if (choice === 0) e.preventDefault();
+      else stay();
+    });
 
     wc.on('did-start-loading', () => {
       tab.loading = true;

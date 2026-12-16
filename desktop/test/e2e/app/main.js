@@ -1,4 +1,5 @@
 'use strict';
-// Arranca Kapsula con la prueba de Rastro cargada antes (ver package.json → test:e2e).
-require('../rastro.e2e.js');
+// Arranca Kapsula con una prueba de punta a punta cargada antes (ver package.json → test:e2e).
+// «electron test/e2e/app» = Rastro; «electron test/e2e/app agente» = herramientas del agente.
+require(process.argv.includes('agente') ? '../agent.e2e.js' : '../rastro.e2e.js');
 require('../../../src/main/main.js');

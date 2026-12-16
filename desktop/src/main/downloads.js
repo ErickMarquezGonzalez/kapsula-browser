@@ -44,6 +44,7 @@ class Downloads {
     };
     this.store.upsertDownload(base);
     this.notify('download-started', base);
+    this.onTrack?.(base, wc);
     let last = 0;
     item.on('updated', (_e, state) => {
       const now = Date.now();
@@ -60,6 +61,7 @@ class Downloads {
 
   update(id, patch) {
     this.store.upsertDownload({ id, ...patch });
+    this.onUpdate?.(id, patch);
     this.notify('downloads-changed', null);
   }
 

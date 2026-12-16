@@ -351,6 +351,38 @@ function renderPopupBar() {
   popupTimer = setTimeout(() => call('dismissBlockedPopup'), 12000);
 }
 
+// Barra del agente: preguntas (ask_user) y acciones que esperan tu permiso.
+let agentBarKey = '';
+function renderAgentBar() {
+  const bar = $('#agentbar');
+  const reqs = S.tabs.agent?.requests || [];
+  const r = reqs.find((x) => x.tabId && x.tabId === S.tabs.selectedId) || reqs[0];
+  if (!r) {
+    bar.hidden = true;
+    agentBarKey = '';
+    return;
+  }
+  const key = r.id + ':' + reqs.length;
+  if (key === agentBarKey && !bar.hidden) return; // no se reconstruye mientras escribes la respuesta
+  agentBarKey = key;
+  bar.hidden = false;
+  const answer = (ans) => call('agentAnswer', r.id, ans);
+  const more = reqs.length > 1 ? h('span', { class: 'more' }, `+${reqs.length - 1}`) : null;
+  const goTab = r.tabId && r.tabId !== S.tabs.selectedId ? h('button', { class: 'btn ghost', onclick: () => call('selectTab', r.tabId) }, 'Ver pestaña') : null;
+  if (r.kind === 'ask') {
+    const input = h('input', { type: 'text', placeholder: 'Respuesta (opcional)' });
+    input.addEventListener('keydown', (e) => e.key === 'Enter' && answer({ ok: true, text: input.value }));
+    bar.replaceChildren(h('span', { class: 'who' }, '🤖 el agente pide'), h('span', { class: 'msg', title: r.message }, r.message), more, goTab, input,
+      h('button', { class: 'btn primary', onclick: () => answer({ ok: true, text: input.value }) }, 'Listo'),
+      h('button', { class: 'btn', onclick: () => answer({ ok: false, text: input.value }) }, 'No puedo'));
+  } else {
+    bar.replaceChildren(h('span', { class: 'who' }, '🤖 ¿permitir?'), h('span', { class: 'msg', title: r.message }, r.message, h('span', { class: 'why' }, r.reason || '')), more, goTab,
+      h('button', { class: 'btn primary', onclick: () => answer({ ok: true }) }, 'Permitir'),
+      r.site ? h('button', { class: 'btn ghost', onclick: () => answer({ ok: true, always: true }) }, `Siempre en ${r.site}`) : null,
+      h('button', { class: 'btn danger', onclick: () => answer({ ok: false }) }, 'Rechazar'));
+  }
+}
+
 // ------------------------------------------------------------------ contenido (inicio, avisos, paneles)
 let lastPageKey = '';
 function renderPage(force = false) {
@@ -718,7 +750,7 @@ function panelShell(title, actions, ...body) {
 async function renderPanel() {
   const page = $('#page');
   const name = S.panel;
-  const renderers = { containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent, rastro: panelRastro };
+  const renderers = { containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent, 'agent-history': panelAgentHistory, rastro: panelRastro };
   const fn = renderers[name];
   if (!fn) return closePanel();
   const scroll = page.scrollTop;
@@ -975,6 +1007,22 @@ function panelSettings() {
       setting('Restaurar pestañas al abrir', 'Vuelve a abrir tus pestañas con su contenedor. Las privadas nunca se guardan.', sw(s.restoreTabs, (v) => setS('restoreTabs', v)))),
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'navegador predeterminado'),
       setting('Usar Kapsula para abrir enlaces', S.info.platform === 'win32' ? 'Abre la configuración de Windows: elige Kapsula como navegador web.' : 'Registra Kapsula para abrir enlaces http y https.', h('button', { class: 'btn', onclick: () => call('makeDefaultBrowser') }, 'Hacer predeterminado'))),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'actualizaciones'),
+      setting('Buscar versiones nuevas automáticamente', 'Consulta la página de versiones de Kapsula en GitHub una vez al día. Desactivado por defecto: es una conexión a un servidor externo. No se descarga nada sin que lo pidas.', sw(!!s.checkUpdates, (v) => setS('checkUpdates', v))),
+      setting('Buscar ahora', S.update ? (S.update.error ? 'No se pudo comprobar: ' + S.update.error : S.update.available ? `Hay una versión nueva: ${S.update.latest} (tienes ${S.update.current})` : `Tienes la última versión (${S.update.current})`) : `Última comprobación: ${fmtDate(s.lastUpdateCheck)}`,
+        h('div', { class: 'row' },
+          S.update?.available ? h('button', { class: 'btn primary', onclick: () => {
+            closePanel();
+            call('openUpdatePage', S.update.url);
+          } }, 'Descargar') : null,
+          h('button', { class: 'btn', onclick: async () => {
+            try {
+              S.update = await call('checkUpdates');
+            } catch (e) {
+              S.update = { error: String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, '') };
+            }
+            refreshPanel();
+          } }, 'Buscar')))),
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'acerca de'),
       h('p', { class: 'mono small dim', style: { padding: '0 10px', lineHeight: 1.7 } }, `Kapsula ${S.info.version} · Electron ${S.info.versions.electron} · Chromium ${S.info.versions.chrome}`, h('br'), S.info.credits)),
   );
@@ -1144,18 +1192,83 @@ async function panelAgent() {
         refreshPanel();
       })),
       setting('Puerto', 'Cambia si otro programa usa el mismo.', port),
+      h('div', { class: 'section-label', style: { margin: '18px 0 6px' } }, 'permisos y seguridad'),
+      setting('Pedir permiso antes de', 'El agente espera tu respuesta en una barra sobre la pestaña.', (() => {
+        const sel = h('select', { onchange: () => call('mcpSet', { mcpConfirm: sel.value }) },
+          h('option', { value: 'sensitive', selected: (s.mcpConfirm || 'sensitive') === 'sensitive' }, 'Acciones delicadas (pagar, publicar, borrar, contraseñas, subir archivos)'),
+          h('option', { value: 'all', selected: s.mcpConfirm === 'all' }, 'Cualquier acción (clic, escribir, navegar)'),
+          h('option', { value: 'never', selected: s.mcpConfirm === 'never' }, 'Nunca'));
+        return sel;
+      })()),
+      ...(s.mcpConfirmTrusted || []).map((site) => setting(h('span', {}, 'Sin preguntar en ', h('span', { class: 'mono' }, site)), null, h('button', { class: 'btn ghost', onclick: async () => {
+        await call('mcpSet', { mcpConfirmTrusted: (s.mcpConfirmTrusted || []).filter((x) => x !== site) });
+        refreshPanel();
+      } }, 'Quitar'))),
+      setting('Carpeta para subir archivos', s.mcpUploadDir ? h('span', { class: 'mono' }, s.mcpUploadDir) : 'Ninguna: el agente no puede subir archivos a sitios web. Solo podrá subir los de la carpeta que elijas.', h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: async () => {
+          await call('mcpChooseUploadDir');
+          refreshPanel();
+        } }, s.mcpUploadDir ? 'Cambiar' : 'Elegir'),
+        s.mcpUploadDir ? h('button', { class: 'btn ghost', onclick: () => call('mcpOpenUploadDir') }, 'Abrir') : null,
+        s.mcpUploadDir ? h('button', { class: 'btn ghost', onclick: async () => {
+          await call('mcpSet', { mcpUploadDir: '' });
+          refreshPanel();
+        } }, 'Quitar') : null)),
+      setting('Historial de acciones', 'Guarda en tu computadora cada acción del agente (herramienta, sitio y resultado). Lo que escribe en campos de contraseña no se guarda.', sw(s.mcpHistory !== false, async (v) => {
+        await call('mcpSet', { mcpHistory: v });
+        refreshPanel();
+      })),
+      setting('Captura tras cada acción', 'Agrega al historial una miniatura de la página después de cada clic, escritura o navegación.', sw(!!s.mcpHistoryShots, (v) => call('mcpSet', { mcpHistoryShots: v }))),
+      h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn', onclick: () => openPanel('agent-history') }, ic('history'), 'Ver historial del agente')),
       h('div', { class: 'section-label', style: { margin: '18px 0 6px' } }, 'conectar'),
       h('p', { class: 'small' }, 'Claude Code (terminal):'), pre(st.claudeCode || ''), copyBtn(st.claudeCode || ''),
-      h('p', { class: 'small', style: { marginTop: '14px' } }, 'Claude Desktop u otro cliente con configuración JSON (requiere Node.js para mcp-remote):'), pre(st.json || ''), copyBtn(st.json || ''),
+      h('p', { class: 'small', style: { marginTop: '14px' } }, 'Claude Desktop u otro cliente con configuración JSON (sin instalar nada: Kapsula hace de puente; tiene que estar abierto):'), pre(st.json || ''), copyBtn(st.json || ''),
+      h('p', { class: 'small dim', style: { marginTop: '10px' } }, 'Alternativa con Node.js (mcp-remote):'), pre(st.jsonRemote || ''), copyBtn(st.jsonRemote || ''),
       h('p', { class: 'small', style: { marginTop: '14px' } }, `URL: ${st.url} · Token:`), h('div', { class: 'row' }, copyBtn(st.token || '', 'Copiar token'), h('button', { class: 'btn danger', onclick: async () => {
         if (await confirmDialog('Generar token nuevo', 'Los clientes conectados con el token anterior dejarán de funcionar.', 'Generar', true)) {
           await call('mcpRegenerateToken');
           refreshPanel();
         }
       } }, 'Generar token nuevo')),
-      h('p', { class: 'dim small', style: { marginTop: '14px' } }, 'Herramientas: list_tabs, open_tab, navigate, go_back, go_forward, reload, close_tab, read_page, snapshot, click, type, press_key, scroll, screenshot, wait_for, list_containers' + (s.mcpAllowEval ? ', evaluate' : '') + (s.rastroEnabled ? ', wait_idle y las de Rastro (rastro_*)' : '') + '.'),
+      h('p', { class: 'dim small', style: { marginTop: '14px' } }, 'Herramientas: list_tabs, open_tab, navigate, go_back, go_forward, reload, close_tab, read_page, snapshot (también árbol de accesibilidad e iframes), click, type, press_key, hover, select_option, drag, scroll, screenshot, wait_for, handle_dialog, upload_file, list_upload_files, list_downloads, wait_download, ask_user, wait_user, list_containers' + (s.mcpAllowEval ? ', evaluate' : '') + (s.rastroEnabled ? ', wait_idle y las de Rastro (rastro_*)' : '') + '.'),
       rastroSettings(s),
     ) : null);
+}
+
+// historial del agente
+async function panelAgentHistory() {
+  const { rows, total } = await call('agentHistory', { limit: 300 });
+  const fmt = (t) => new Date(t).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const day = (t) => new Date(t).toLocaleDateString('es');
+  let lastDay = '';
+  const items = [];
+  for (const e of rows) {
+    if (day(e.ts) !== lastDay) {
+      lastDay = day(e.ts);
+      items.push(h('div', { class: 'section-label', style: { margin: '14px 10px 4px' } }, lastDay));
+    }
+    const det = h('div', { class: 'det' }, Object.keys(e.args || {}).length ? JSON.stringify(e.args) : '', e.result ? h('div', {}, '→ ' + e.result) : null);
+    const shotBox = h('div');
+    items.push(h('div', { class: 'hist-row' },
+      h('div', { class: 'when' }, fmt(e.ts), h('div', {}, `${e.ms} ms`)),
+      h('div', {}, h('div', {}, h('span', { class: 'tool' }, e.tool), ' ', e.ok ? null : h('span', { class: 'tag err' }, 'error'), e.container ? h('span', { class: 'dim small' }, ` · ${e.container}`) : null, e.url ? h('span', { class: 'dim small' }, ` · ${hostOf(e.url) || e.url}`) : null), det, shotBox),
+      e.shot ? h('button', { class: 'btn ghost', onclick: async () => {
+        if (shotBox.firstChild) return shotBox.replaceChildren();
+        const src = await call('agentHistoryShot', e.id);
+        if (src) shotBox.replaceChildren(h('img', { src }));
+      } }, 'Captura') : h('span')));
+  }
+  return panelShell('Historial del agente', [
+    h('button', { class: 'btn', onclick: () => openPanel('agent') }, 'Volver'),
+    h('button', { class: 'btn danger', onclick: async () => {
+      if (await confirmDialog('Borrar historial del agente', 'Se borran todas las entradas y capturas.', 'Borrar', true)) {
+        await call('agentHistoryClear');
+        refreshPanel();
+      }
+    } }, ic('delete'), 'Borrar'),
+  ],
+  h('p', { class: 'dim' }, total ? `${total} acciones guardadas en tu computadora (máx. 1000). Lo más reciente arriba.` : 'El agente todavía no ha hecho nada.'),
+  h('div', { class: 'list' }, items));
 }
 
 // ------------------------------------------------------------------ Rastro (grabador de tráfico)
@@ -1246,6 +1359,7 @@ function render() {
   renderToolbar();
   renderFind();
   renderPopupBar();
+  renderAgentBar();
   renderPage();
 }
 
@@ -1373,6 +1487,15 @@ async function init() {
     if (S.panel === 'filters' || S.panel === 'settings') renderPanel();
   });
   kapsula.on('mcp-status', () => S.panel === 'agent' && renderPanel());
+  let histTimer;
+  kapsula.on('agent-history', () => {
+    clearTimeout(histTimer);
+    if (S.panel === 'agent-history') histTimer = setTimeout(renderPanel, 400);
+  });
+  kapsula.on('update-available', (r) => {
+    S.update = r;
+    toast(`Kapsula ${r.latest} está disponible · Ajustes → Actualizaciones`);
+  });
   let rastroTimer;
   kapsula.on('rastro-status', (st) => {
     S.tabs.rastro = st && st.recording ? st : null;

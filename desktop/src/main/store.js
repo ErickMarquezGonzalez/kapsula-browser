@@ -27,6 +27,13 @@ const DEFAULT_SETTINGS = {
   mcpAgentContainerId: '',
   mcpContainers: [],
   mcpAllowEval: false,
+  mcpConfirm: 'sensitive', // sensitive | all | never
+  mcpConfirmTrusted: [],
+  mcpUploadDir: '',
+  mcpHistory: true,
+  mcpHistoryShots: false,
+  checkUpdates: false,
+  lastUpdateCheck: 0,
   // Rastro (grabador de tráfico para agentes)
   rastroEnabled: false,
   rastroHosts: ['localhost', '127.0.0.1'],
