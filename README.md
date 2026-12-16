@@ -91,6 +91,13 @@ npm run dist:win     # dist/Kapsula-Setup-<versión>.exe y dist/Kapsula-<versió
 
 El instalador se compila con el `makensis` nativo que descarga electron-builder (no hace falta wine).
 
+### Publicar una versión
+1. Sube la versión en `desktop/package.json` (por ejemplo `1.1.2`) y haz commit en `main`.
+2. Crea el tag `windows-v1.1.2` (en GitHub: Releases → «Draft a new release» → escribir el tag nuevo, o con
+   `git tag windows-v1.1.2 && git push origin windows-v1.1.2`).
+3. GitHub Actions ([release-windows.yml](.github/workflows/release-windows.yml)) corre las pruebas en Windows,
+   compila y sube el instalador y el portable al release.
+
 Créditos de la versión de Windows: [Electron](https://www.electronjs.org/) (MIT),
 [@ghostery/adblocker](https://github.com/ghostery/adblocker) (MPL 2.0),
 [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (MIT), y las mismas listas de filtros.
