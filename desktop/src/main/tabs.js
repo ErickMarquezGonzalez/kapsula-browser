@@ -66,6 +66,7 @@ class Tab {
       zoom: this.zoom,
       find: this.find,
       agentAt: this.agentAt,
+      emulation: this.emulationLabel || null,
       scripts: this.scripts,
       scriptMenu: this.scriptMenu,
     };
@@ -160,6 +161,7 @@ class TabManager extends EventEmitter {
       canReopenClosed: this.closed.length > 0,
       rastro: this.rastroStatus ? this.rastroStatus() : null,
       agent: this.agentStatus ? this.agentStatus() : null,
+      recording: this.recordingStatus ? this.recordingStatus() : null,
     };
   }
 

@@ -378,6 +378,7 @@ class McpBridge {
     if (mode === 'all') return 'Pediste confirmar todas las acciones del agente';
     if (kind === 'upload') return 'Subir archivos de tu computadora';
     if (kind === 'evaluate') return 'Ejecutar JavaScript en la página';
+    if (kind === 'macro') return 'Repetir un guion grabado (clics y texto en tu nombre)';
     if (!info) return null;
     if (isSensitiveLabel(info.label)) return `Botón «${info.label}»`;
     const submits = info.isSubmit || kind === 'submit';
@@ -1149,4 +1150,4 @@ async function pressKey(wc, key) {
   wc.sendInputEvent({ type: 'keyUp', keyCode: code, modifiers });
 }
 
-module.exports = { McpBridge, host, isSensitiveLabel };
+module.exports = { McpBridge, host, isSensitiveLabel, clickAt, pressKey, waitLoad };

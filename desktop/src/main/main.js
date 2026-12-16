@@ -15,6 +15,7 @@ const { McpBridge } = require('./mcp');
 const updates = require('./updates');
 const identity = require('./identity');
 const backup = require('./backup');
+const { PageTools, registerMcpTools, perfText, uniquePath } = require('./tools');
 const { Rastro } = require('./rastro');
 const { SEARCH_ENGINES, host, baseDomain, isHttp } = require('./urls');
 const { ENGINE_CREDIT } = require('./filter-catalog');
@@ -46,6 +47,7 @@ if (process.argv.includes('--mcp-stdio')) {
   let scripts = null;
   let mcp = null;
   let rastro = null;
+  let tools = null;
   const pendingUrls = urlsFromArgv(process.argv);
 
   const send = (channel, payload) => {
@@ -124,6 +126,10 @@ if (process.argv.includes('--mcp-stdio')) {
       notify: send,
     });
     mcp.rastro = rastro;
+    tools = new PageTools({ store, tabs, notify: send, downloadsDir: app.getPath('downloads') });
+    mcp.extraTools = registerMcpTools(tools);
+    tabs.recordingStatus = () => tools.status();
+    tabs.on('view-created', (tab, wc) => wc.on('did-navigate', (_e, url) => tools.onNavigate(tab, url)));
     tabs.rastroStatus = () => (rastro.recording ? rastro.status() : null);
 
     tabs.on('state', (s) => send('tabs', s));
@@ -137,7 +143,7 @@ if (process.argv.includes('--mcp-stdio')) {
     tabs.on('external-request', (r) => send('external-request', r));
     tabs.on('save-page', (id) => savePage(id));
     store.on('change', (key) => {
-      if (['containers', 'rules', 'bookmarks', 'settings', 'shield', 'filterLists', 'downloads', 'history', 'scripts'].includes(key)) send('data-changed', key);
+      if (['containers', 'rules', 'bookmarks', 'settings', 'shield', 'filterLists', 'downloads', 'history', 'scripts', 'macros'].includes(key)) send('data-changed', key);
     });
 
     win.webContents.on('before-input-event', (e, input) => {
@@ -340,6 +346,57 @@ if (process.argv.includes('--mcp-stdio')) {
     devtools: (id) => tabs.toggleDevTools(id),
     print: (id) => tabs.get(id)?.view?.webContents.print(),
     savePage: (id) => savePage(id),
+    savePdf: async (id, opts = {}) => {
+      const t = tabs.get(id);
+      if (!t?.url) return null;
+      const r = await dialog.showSaveDialog(win, { defaultPath: uniquePath(tools.defaultPdfPath(t)), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+      if (r.canceled || !r.filePath) return null;
+      try {
+        await tools.pdf(id, r.filePath, opts);
+        toast('PDF guardado');
+        return r.filePath;
+      } catch (e) {
+        toast('No se pudo guardar el PDF: ' + e.message);
+        return null;
+      }
+    },
+    emulationOptions: () => tools.options(),
+    getEmulation: (id) => tabs.get(id)?.emulation || null,
+    setEmulation: (id, e) => tools.setEmulation(id, e),
+    measure: (id, opts) => tools.measure(id, opts || {}),
+    perfText: (r) => perfText(r),
+    showFile: (p) => p && fs.existsSync(p) && shell.showItemInFolder(p),
+    recStart: (id) => tools.startRecording(id),
+    recStop: (discard, name) => tools.stopRecording(!!discard, name),
+    macros: () => tools.macros,
+    renameMacro: (id, name) => tools.renameMacro(id, name),
+    deleteMacro: (id) => tools.deleteMacro(id),
+    runMacro: async (id, tabId, values) => {
+      const r = await tools.runMacro(id, tabId, { values: values || {} });
+      toast(r.ok ? 'Guion completado' : 'El guion se detuvo: ' + r.log[r.log.length - 1]);
+      return r;
+    },
+    exportMacro: async (id, kind) => {
+      const m = tools.macros.find((x) => x.id === id);
+      if (!m) return null;
+      const pw = kind === 'playwright';
+      const safe = m.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'guion';
+      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('downloads'), safe + (pw ? '.spec.js' : '.kapsula-guion.json')), filters: [pw ? { name: 'Prueba de Playwright', extensions: ['js'] } : { name: 'Guion de Kapsula', extensions: ['json'] }] });
+      if (r.canceled || !r.filePath) return null;
+      fs.writeFileSync(r.filePath, pw ? tools.toPlaywright(id) : JSON.stringify(tools.exportMacro(id), null, 2));
+      toast('Guion exportado');
+      return r.filePath;
+    },
+    importMacro: async () => {
+      const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Guion de Kapsula', extensions: ['json'] }] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      try {
+        return tools.importMacro(JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')));
+      } catch (e) {
+        toast(e.message);
+        return null;
+      }
+    },
     proceedBlocked: (id) => tabs.proceedBlocked(id),
     dismissBlocked: (id) => tabs.dismissBlocked(id),
     focusPage: () => tabs.selected?.view?.webContents.focus(),
@@ -689,6 +746,10 @@ if (process.argv.includes('--mcp-stdio')) {
     return { status: res.status, ok: res.ok, url: res.url, headers: Object.fromEntries(res.headers.entries()), text: buf.toString('utf8') };
   });
 
+  ipcMain.on('kapsula:rec-state', (event) => {
+    event.returnValue = !!tools?.isRecordingWc(event.sender);
+  });
+  ipcMain.on('kapsula:rec-step', (event, step) => tools?.onStep(event.sender, step));
   ipcMain.on('kapsula:link-click', (event, href) => {
     if (tabs) tabs.lastClick.set(event.sender.id, { href: String(href || ''), t: Date.now() });
   });

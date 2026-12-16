@@ -150,3 +150,74 @@ ${s.code}
 }
 })();`;
 }
+
+// ------------------------------------------------------------------ guiones: grabar acciones
+// Solo mientras el usuario graba un guion en esta pestaña. Se registran clics, texto escrito
+// (las contraseñas nunca: solo se marca que ahí va una), opciones elegidas y Enter.
+if (isTop && /^https?:/.test(location.href)) {
+  let rec = false;
+  try {
+    rec = !!ipcRenderer.sendSync('kapsula:rec-state');
+  } catch {
+    rec = false;
+  }
+  ipcRenderer.on('kapsula:rec', (_e, on) => (rec = !!on));
+  const unique = (sel) => {
+    try {
+      return document.querySelectorAll(sel).length === 1;
+    } catch {
+      return false;
+    }
+  };
+  const generated = (s) => /\d{4,}|[a-f0-9]{8,}|^(ember|react|mui|radix|:r)/i.test(s);
+  const attrSel = (el, a) => `${el.tagName.toLowerCase()}[${a}="${CSS.escape(el.getAttribute(a))}"]`;
+  const selectorFor = (el) => {
+    if (el.id && !generated(el.id) && unique('#' + CSS.escape(el.id))) return '#' + CSS.escape(el.id);
+    for (const a of ['data-testid', 'data-test', 'data-qa', 'data-cy', 'name', 'aria-label', 'placeholder']) {
+      if (el.hasAttribute(a) && el.getAttribute(a) && el.getAttribute(a).length < 80 && unique(attrSel(el, a))) return attrSel(el, a);
+    }
+    if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href').length < 150 && unique(attrSel(el, 'href'))) return attrSel(el, 'href');
+    const parts = [];
+    let cur = el;
+    for (let depth = 0; cur && cur.nodeType === 1 && cur !== document.documentElement && depth < 6; depth++) {
+      if (cur.id && !generated(cur.id) && unique('#' + CSS.escape(cur.id))) {
+        parts.unshift('#' + CSS.escape(cur.id));
+        break;
+      }
+      const tag = cur.tagName.toLowerCase();
+      const same = cur.parentElement ? [...cur.parentElement.children].filter((x) => x.tagName === cur.tagName) : [];
+      parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(cur) + 1})` : tag);
+      const sel = parts.join(' > ');
+      if (unique(sel)) return sel;
+      cur = cur.parentElement;
+    }
+    return parts.join(' > ');
+  };
+  const labelOf = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || el.title || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  const textLike = (el) => el.matches && (el.matches('textarea,[contenteditable=""],[contenteditable=true]') || (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/i.test(el.type)));
+  const send = (step) => ipcRenderer.send('kapsula:rec-step', step);
+  document.addEventListener('click', (e) => {
+    if (!rec || !e.isTrusted) return;
+    const target = e.composedPath ? e.composedPath()[0] : e.target;
+    if (!target || target.nodeType !== 1) return;
+    if (textLike(target) || target.tagName === 'SELECT' || target.tagName === 'OPTION') return;
+    if (target.tagName === 'INPUT' && /^(checkbox|radio)$/i.test(target.type)) return send({ type: 'check', selector: selectorFor(target), checked: target.checked });
+    const el = target.closest('a,button,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],input,label,summary,[onclick]') || target;
+    send({ type: 'click', selector: selectorFor(el), text: labelOf(el) });
+  }, true);
+  document.addEventListener('input', (e) => {
+    if (!rec || !e.isTrusted) return;
+    const el = e.target;
+    if (!textLike(el)) return;
+    const secret = el.type === 'password' || /cc-|card|cvc|cvv/i.test(el.autocomplete || '') ;
+    send({ type: 'type', selector: selectorFor(el), secret, value: secret ? '' : el.isContentEditable ? el.innerText : el.value });
+  }, true);
+  document.addEventListener('change', (e) => {
+    if (!rec || !e.isTrusted || e.target.tagName !== 'SELECT') return;
+    send({ type: 'select', selector: selectorFor(e.target), value: e.target.value });
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (!rec || !e.isTrusted || e.key !== 'Enter' || e.isComposing) return;
+    if (textLike(e.target) && e.target.tagName !== 'TEXTAREA') send({ type: 'press', key: 'Enter' });
+  }, true);
+}

@@ -21,6 +21,8 @@ const page = (body, title = 'Prueba') => `<!doctype html><meta charset="utf-8"><
 const server = http.createServer((req, res) => {
   const html = (s) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(s); };
   if (req.url === '/eco') return html(page(`<pre id="h">${JSON.stringify(req.headers).replace(/</g, '&lt;')}</pre>`, 'Eco'));
+  if (req.url === '/form2') return html(page(`<h1 id="out">-</h1><input id="nombre" placeholder="Nombre"><input id="clave" type="password"><button id="ok" onclick="document.getElementById('out').textContent='hola '+document.getElementById('nombre').value+(document.getElementById('clave').value?' con clave':'')">Enviar</button><img src="/img.png" width="10" height="10">`, 'Formulario'));
+  if (req.url === '/img.png') { res.setHeader('content-type', 'image/png'); return res.end(Buffer.alloc(40000)); }
   if (req.url === '/enlaces') return html(page(`<a id="fuera" href="http://otro.test:${PORT}/eco">fuera</a> <a id="dentro" href="/eco">dentro</a>`, 'Enlaces'));
   res.writeHead(404); res.end('no');
 });
@@ -45,7 +47,7 @@ const proxy = http.createServer((req, res) => {
 proxy.listen(PROXY_PORT, '127.0.0.1');
 
 app.on('browser-window-created', (_, win) => {
-  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).then(() => runUi(win)).then(() => shots(win)).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
+  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).then(() => runUi(win)).then(() => runTools(win)).then(() => shots(win)).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
     const fails = results.filter((r) => !r[1]);
     log(`RESULTADO: ${results.length - fails.length}/${results.length} OK`);
     process.exitCode = fails.length ? 1 : 0;
@@ -241,4 +243,114 @@ async function shots(win) {
   await ui('document.querySelector("details.adv").open = true');
   await shot('editar-contenedor');
   await ui('closeAllLayers(); closePanel()');
+}
+
+// ------------------------------------------------------------------ herramientas: emulación, rendimiento, PDF, guiones
+async function runTools(win) {
+  const ui = (c) => win.webContents.executeJavaScript(c);
+  const call = (m, ...a) => ui(`kapsula.call(${JSON.stringify(m)}, ...${JSON.stringify(a)})`);
+  const state = async () => JSON.parse(await ui('JSON.stringify(S.tabs)'));
+  const findWc = (pred) => webContents.getAllWebContents().find((w) => !w.isDestroyed() && w !== win.webContents && pred(w.getURL()));
+  const waitWc = async (pred, ms = 8000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const w = findWc(pred);
+      if (w && !w.isLoading()) return w;
+      await sleep(100);
+    }
+    return null;
+  };
+  const tabId = await call('newTab', { url: `http://127.0.0.1:${PORT}/form2`, containerId: null });
+  let w = await waitWc((u) => u.endsWith('/form2'));
+  check('página de herramientas cargada', !!w);
+  // emulación
+  const label = await call('setEmulation', tabId, { device: 'iphone-15', scheme: 'dark' });
+  await sleep(300);
+  w.reload();
+  await sleep(1000);
+  w = await waitWc((u) => u.endsWith('/form2'));
+  let em = JSON.parse(await w.executeJavaScript('JSON.stringify({w: screen.width, dark: matchMedia("(prefers-color-scheme: dark)").matches, ua: navigator.userAgent, touch: navigator.maxTouchPoints, dpr: devicePixelRatio})'));
+  check('emulación de iPhone: ancho, táctil, User-Agent', em.w === 393 && em.touch > 0 && /iPhone/.test(em.ua) && em.dpr === 3, JSON.stringify(em));
+  check('tema oscuro emulado', em.dark === true);
+  check('la barra de avisos muestra la emulación', /iPhone 15/.test(await ui('document.getElementById("notebar").textContent')), label);
+  await call('setEmulation', tabId, { network: 'offline' });
+  const offline = await w.executeJavaScript(`fetch('/eco?x=' + Math.random()).then(() => 'ok', () => 'sin red')`);
+  check('red sin conexión emulada', offline === 'sin red', offline);
+  await call('setEmulation', tabId, null);
+  await sleep(300);
+  w.reload();
+  await sleep(1000);
+  w = await waitWc((u) => u.endsWith('/form2'));
+  em = JSON.parse(await w.executeJavaScript('JSON.stringify({w: screen.width, ua: navigator.userAgent, net: navigator.onLine})'));
+  check('quitar la emulación vuelve a lo normal', em.w > 393 && !/iPhone/.test(em.ua), JSON.stringify(em));
+  check('ya no está sin conexión', (await w.executeJavaScript(`fetch('/eco?y=' + Math.random()).then(() => 'ok', () => 'sin red')`)) === 'ok');
+  // rendimiento
+  const r = await call('measure', tabId, {});
+  check('medir rendimiento', r && r.requests >= 2 && r.timings.load > 0 && r.tips.length > 0 && r.heaviest[0]?.url.includes('img.png'), JSON.stringify(r && r.timings));
+  w = await waitWc((u) => u.endsWith('/form2'));
+  // guiones: grabar con eventos reales (como el ratón y el teclado del usuario)
+  await call('selectTab', tabId);
+  await sleep(300);
+  await call('recStart', tabId);
+  await sleep(300);
+  const center = async (sel) => JSON.parse(await w.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return JSON.stringify({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }); })()`));
+  const click = async (sel) => {
+    const c = await center(sel);
+    w.sendInputEvent({ type: 'mouseDown', x: c.x, y: c.y, button: 'left', clickCount: 1 });
+    w.sendInputEvent({ type: 'mouseUp', x: c.x, y: c.y, button: 'left', clickCount: 1 });
+    await sleep(200);
+  };
+  await click('#nombre');
+  w.insertText('Ana');
+  await sleep(150);
+  await click('#clave');
+  w.insertText('secreta');
+  await sleep(150);
+  await click('#ok');
+  await sleep(300);
+  check('la página respondió a los clics', (await w.executeJavaScript('document.getElementById("out").textContent')) === 'hola Ana con clave');
+  const st = await state();
+  check('la grabación cuenta pasos', st.recording && st.recording.steps >= 4, JSON.stringify(st.recording));
+  const m = await call('recStop', false, 'Saludar');
+  const types = m ? m.steps.map((s) => s.type).join(',') : '';
+  check('guion guardado con sus pasos', m && types === 'navigate,type,type,click', types);
+  check('la contraseña no se guarda', m && JSON.stringify(m).includes('secreta') === false && m.steps.some((s) => s.type === 'type' && s.secret));
+  // repetir en otra pestaña
+  const tab2 = await call('newTab', { url: 'about:blank' });
+  await sleep(500);
+  const res = await call('runMacro', m.id, tab2);
+  await sleep(300);
+  const w2 = await waitWc((u) => u.endsWith('/form2') && findWc((x) => x === u) !== w);
+  const all = webContents.getAllWebContents().filter((x) => !x.isDestroyed() && x.getURL().endsWith('/form2'));
+  const outs = await Promise.all(all.map((x) => x.executeJavaScript('document.getElementById("out").textContent')));
+  check('repetir el guion (sin contraseña)', res.ok && outs.includes('hola Ana'), JSON.stringify(res.log) + ' ' + JSON.stringify(outs));
+  check('aviso de contraseña omitida', res.log.some((l) => /contraseña.*omitida/.test(l)));
+  // MCP: emulate, measure_performance, save_pdf, list_macros, run_macro
+  const cfg = await call('mcpSet', { mcpEnabled: true, mcpContainers: ['none'], mcpConfirm: 'never' });
+  await sleep(400);
+  let id = 0;
+  const rpc = async (method, params) => {
+    const rr = await fetch(cfg.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + cfg.token }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
+    return JSON.parse(await rr.text());
+  };
+  const tool = async (name, args = {}) => {
+    const rr = await rpc('tools/call', { name, arguments: args });
+    return { text: rr.result?.content?.map((c) => c.text || '').join('\n') || JSON.stringify(rr), isError: !!rr.result?.isError };
+  };
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+  const names = (await rpc('tools/list', {})).result.tools.map((t) => t.name);
+  check('herramientas MCP nuevas', ['emulate', 'measure_performance', 'save_pdf', 'list_macros', 'run_macro'].every((n) => names.includes(n)));
+  const e1 = await tool('emulate', { tab_id: tabId, device: 'pixel-8' });
+  check('MCP emulate', /Pixel 8/.test(e1.text) && !e1.isError, e1.text);
+  await tool('emulate', { tab_id: tabId, reset: true });
+  const perf = await tool('measure_performance', { tab_id: tabId });
+  check('MCP measure_performance', /LCP/.test(perf.text) && /peticiones/.test(perf.text), perf.text.slice(0, 120));
+  const pdf = await tool('save_pdf', { tab_id: tabId });
+  const pdfPath = (pdf.text.match(/PDF guardado: (.+?) \(/) || [])[1];
+  check('MCP save_pdf crea un PDF', pdfPath && fs.existsSync(pdfPath) && fs.readFileSync(pdfPath).slice(0, 5).toString() === '%PDF-', pdf.text);
+  const lm = await tool('list_macros');
+  check('MCP list_macros', lm.text.includes('Saludar') && lm.text.includes('contraseña en'), lm.text.slice(0, 160));
+  const rm = await tool('run_macro', { tab_id: tabId, macro_id: m.id });
+  check('MCP run_macro', /Guion completado/.test(rm.text), rm.text.slice(0, 200));
+  await call('mcpSet', { mcpEnabled: false });
 }
