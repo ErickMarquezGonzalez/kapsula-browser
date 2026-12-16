@@ -1,13 +1,23 @@
 # Kapsula
 
-Navegador Android con **contenedores** al estilo de Firefox Multi-Account Containers. Cada contenedor
+Navegador para Windows y Android con **contenedores** al estilo de Firefox Multi-Account Containers. Cada contenedor
 (Personal, Trabajo, Banca…) tiene sus propias cookies, almacenamiento, caché y service workers, así que
 puedes tener varias sesiones del mismo sitio abiertas a la vez en pestañas que conviven en la misma barra.
 Favoritos, historial, ajustes, buscador y descargas son comunes.
 
 Sin anuncios, sin rastreo y sin telemetría.
 
-## Funciones
+## Descargar
+**Windows 10/11 (64 bits):** en [Releases](https://github.com/erickmarquezgonzalez/kapsula-browser/releases/latest)
+- `Kapsula-Setup-<versión>.exe`: instalador (por usuario, no pide permisos de administrador).
+- `Kapsula-<versión>-portable.exe`: sin instalar, se ejecuta directo.
+
+Los ejecutables no están firmados con un certificado de código, así que la primera vez Windows SmartScreen
+muestra un aviso: «Más información» → «Ejecutar de todas formas».
+
+**Android:** por ahora no se publica el APK; se puede compilar desde el código (ver más abajo).
+
+## Funciones (Android)
 - Contenedores con nombre, color e ícono (perfiles de `androidx.webkit`), más "Sin contenedor".
 - Pestañas de distintos contenedores en una misma barra; mantener presionado un enlace para abrirlo en otro contenedor.
 - Reglas por dominio: "abrir siempre este sitio en el contenedor X".
@@ -21,7 +31,7 @@ Sin anuncios, sin rastreo y sin telemetría.
 Requiere Android 8.0+. Los contenedores necesitan un Android System WebView con soporte de
 perfiles múltiples (versiones recientes); si no lo tiene, Kapsula funciona como navegador normal.
 
-## Compilar
+## Compilar (Android)
 Requisitos: JDK 17+ (probado con 21), Android SDK con `platforms;android-37.2`, `build-tools;37.0.0` y
 `ndk;29.0.14206865`, y Rust con los targets de Android y `cargo-ndk` (el motor nativo se compila solo en `preBuild`):
 
@@ -80,3 +90,11 @@ npm run dist:win     # dist/Kapsula-Setup-<versión>.exe y dist/Kapsula-<versió
 ```
 
 El instalador se compila con el `makensis` nativo que descarga electron-builder (no hace falta wine).
+
+Créditos de la versión de Windows: [Electron](https://www.electronjs.org/) (MIT),
+[@ghostery/adblocker](https://github.com/ghostery/adblocker) (MPL 2.0),
+[MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) (MIT), y las mismas listas de filtros.
+
+## Licencia
+Kapsula se publica bajo la [Mozilla Public License 2.0](LICENSE). Las listas de filtros incluidas y las
+bibliotecas de terceros conservan sus propias licencias (ver Créditos).
