@@ -2,6 +2,10 @@
 
 Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.nerdx.kapsula`.
 
+## Commits (pedido del usuario)
+- Autor: la cuenta del usuario (ya configurada en `git config` local); sin líneas `Co-Authored-By` ni `Claude-Session`.
+  El historial se reescribió para que todos los commits sean suyos.
+
 ## Compilar
 - JDK 21, Android SDK en `/opt/android-sdk` (`local.properties`), Gradle wrapper 9.9.4.
 - `./gradlew assembleDebug`, `./gradlew testDebugUnitTest`, `./gradlew assembleRelease`.
