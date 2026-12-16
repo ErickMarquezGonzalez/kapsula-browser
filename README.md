@@ -55,3 +55,25 @@ y ejecuta `./gradlew assembleRelease`. El APK queda en `app/build/outputs/apk/re
 - uBlock filters y uBlock filters – Privacy (© Raymond Hill y colaboradores, GPLv3).
 - AdGuard Base (© AdGuard Software Ltd., GPLv3).
 - Peter Lowe's Ad and tracking server list (© Peter Lowe, condiciones en pgl.yoyo.org).
+
+## Versión para Windows (`desktop/`)
+Kapsula también existe para computadora (Electron, Windows 10/11 de 64 bits), con los mismos contenedores
+(una sesión de Chromium aislada por contenedor), reglas por dominio, pestañas privadas, bloqueador
+(motor de Ghostery con las mismas listas), escudo por sitio, botón de limpiar y ventanas emergentes. Además:
+
+- **Scripts de usuario** propios (sin extensiones): cada script elige sitios, contenedores, cuándo se ejecuta y
+  si corre aislado (con la API `kapsula.*`: CSS, almacenamiento, peticiones con las cookies del contenedor,
+  avisos, comandos) o en el contexto de la página.
+- **Servidor MCP** opcional (Ajustes → Agentes de IA) para que un modelo como Claude use el navegador: solo en
+  `127.0.0.1`, con token, limitado a los contenedores elegidos (por defecto uno propio, «Agente») y nunca a las
+  pestañas privadas.
+
+```bash
+cd desktop
+npm install
+npm start            # ejecutar en desarrollo
+npm test             # pruebas unitarias
+npm run dist:win     # dist/Kapsula-Setup-<versión>.exe y dist/Kapsula-<versión>-portable.exe
+```
+
+El instalador se compila con el `makensis` nativo que descarga electron-builder (no hace falta wine).

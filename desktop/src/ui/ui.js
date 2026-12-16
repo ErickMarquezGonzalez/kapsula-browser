@@ -1,0 +1,1305 @@
+'use strict';
+/* global kapsula, icon, CONTAINER_ICONS, CONTAINER_COLORS */
+// Interfaz de Kapsula (barra de pestañas, direcciones, menús y paneles). Sin frameworks.
+
+const $ = (s, root = document) => root.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const call = (m, ...a) => kapsula.call(m, ...a);
+
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k.startsWith('--')) el.style.setProperty(k, v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  return el;
+}
+const ic = (name) => {
+  const t = document.createElement('template');
+  t.innerHTML = icon(name);
+  return t.content.firstChild;
+};
+
+const S = {
+  info: null,
+  data: null,
+  tabs: { tabs: [], selectedId: null },
+  panel: null, // pantalla completa abierta (contenedores, historial…)
+  panelArg: null,
+  adblock: { state: 'loading', message: '' },
+  mcp: null,
+  editingAddress: false,
+};
+const sel = () => S.tabs.tabs.find((t) => t.id === S.tabs.selectedId) || null;
+const containerOf = (id) => S.data.containers.find((c) => c.id === id) || null;
+
+function look(tab) {
+  if (!tab) return { name: 'Sin contenedor', color: '#55636A', icon: 'block' };
+  if (tab.private) return { name: 'Privada', color: '#B388FF', icon: 'private' };
+  const c = containerOf(tab.containerId);
+  return c ? { name: c.name, color: c.color, icon: c.icon } : { name: 'Sin contenedor', color: '#55636A', icon: 'block' };
+}
+const lookOf = (cid, priv) => look({ containerId: cid, private: priv });
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+// ------------------------------------------------------------------ notificaciones
+function toast(msg) {
+  const el = h('div', { class: 'toast' }, msg);
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+// ------------------------------------------------------------------ capas sobre la página
+// La página es una vista nativa encima de la interfaz: para mostrar menús encima se toma una
+// captura, se muestra difuminada detrás y se oculta la vista mientras la capa está abierta.
+let overlayCount = 0;
+async function overlayOn() {
+  overlayCount++;
+  if (overlayCount > 1) return;
+  if (!S.panel) {
+    const shot = await call('snapshot');
+    const img = $('#snapshot');
+    if (shot && overlayCount > 0) {
+      img.src = shot;
+      img.hidden = false;
+    }
+  }
+  if (overlayCount > 0) await call('overlay', true);
+}
+function overlayOff() {
+  overlayCount = Math.max(0, overlayCount - 1);
+  if (overlayCount) return;
+  $('#snapshot').hidden = true;
+  $('#snapshot').removeAttribute('src');
+  syncOverlay();
+}
+function syncOverlay() {
+  call('overlay', overlayCount > 0 || !!S.panel);
+}
+
+const layers = [];
+function openLayer(el, { dark = false, onClose } = {}) {
+  const scrim = h('div', { class: 'scrim' + (dark ? ' dark' : '') });
+  const entry = { scrim, el, onClose };
+  scrim.addEventListener('mousedown', () => closeLayer(entry));
+  $('#layer').append(scrim, el);
+  layers.push(entry);
+  overlayOn();
+  return entry;
+}
+function closeLayer(entry) {
+  const i = layers.indexOf(entry || layers[layers.length - 1]);
+  if (i < 0) return;
+  const [e] = layers.splice(i, 1);
+  e.scrim.remove();
+  e.el.remove();
+  overlayOff();
+  e.onClose?.();
+}
+function closeAllLayers() {
+  while (layers.length) closeLayer();
+}
+
+/** Menú desplegable junto a un elemento. items: {label, icon, key, onClick, disabled} | 'sep' | {header} | {node} */
+function menu(anchor, items, { align = 'left', width } = {}) {
+  const m = h('div', { class: 'menu' });
+  if (width) m.style.width = width + 'px';
+  let entry;
+  for (const it of items) {
+    if (!it) continue;
+    if (it === 'sep') m.append(h('div', { class: 'sep' }));
+    else if (it.header) m.append(h('div', { class: 'mh' }, it.header));
+    else if (it.node) m.append(it.node);
+    else {
+      const row = h('div', { class: 'mi' + (it.disabled ? ' disabled' : ''), onclick: () => {
+        closeLayer(entry);
+        it.onClick?.();
+      } }, it.icon ? (typeof it.icon === 'string' ? ic(it.icon) : it.icon) : h('span', { style: { width: '17px' } }), h('span', {}, it.label), it.key ? h('span', { class: 'k' }, it.key) : null);
+      if (it.color) row.querySelector('svg')?.style.setProperty('color', it.color);
+      m.append(row);
+    }
+  }
+  entry = openLayer(m);
+  const r = anchor.getBoundingClientRect();
+  const mw = m.offsetWidth;
+  let left = align === 'right' ? r.right - mw : r.left;
+  left = Math.max(6, Math.min(left, innerWidth - mw - 6));
+  m.style.left = left + 'px';
+  m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 6) + 'px';
+  return entry;
+}
+
+function dialog({ title, body, actions = [], dark = true, onClose, width }) {
+  const d = h('div', { class: 'dialog' }, title ? h('h2', {}, title) : null, body);
+  if (width) d.style.width = `min(${width}px, 94vw)`;
+  let entry;
+  if (actions.length) {
+    d.append(h('div', { class: 'actions' }, ...actions.map((a) => h('button', { class: 'btn ' + (a.cls || ''), onclick: async () => {
+      if ((await a.onClick?.()) === false) return;
+      closeLayer(entry);
+    } }, a.icon ? ic(a.icon) : null, a.label))));
+  }
+  entry = openLayer(d, { dark, onClose });
+  setTimeout(() => d.querySelector('input,textarea,select')?.focus(), 30);
+  return entry;
+}
+
+function confirmDialog(title, text, okLabel = 'Aceptar', danger = false) {
+  return new Promise((resolve) => {
+    let done = false;
+    dialog({
+      title,
+      body: h('p', {}, text),
+      onClose: () => !done && resolve(false),
+      actions: [
+        { label: 'Cancelar', onClick: () => { done = true; resolve(false); } },
+        { label: okLabel, cls: danger ? 'danger solid' : 'primary', onClick: () => { done = true; resolve(true); } },
+      ],
+    });
+  });
+}
+
+function containerPicker(anchor, { title, onPick, showNone = true, showPrivate = true, current } = {}) {
+  const items = [];
+  if (title) items.push({ header: title });
+  if (showNone) items.push({ label: 'Sin contenedor', icon: 'block', color: '#55636A', onClick: () => onPick(null, false), key: current === null ? '✓' : '' });
+  for (const c of S.data.containers) items.push({ label: c.name, icon: c.icon, color: c.color, onClick: () => onPick(c.id, false), key: current === c.id ? '✓' : '' });
+  if (showPrivate) items.push('sep', { label: 'Pestaña privada', icon: 'private', color: '#B388FF', onClick: () => onPick(null, true) });
+  items.push('sep', { label: 'Administrar contenedores', icon: 'containers', onClick: () => openPanel('containers') });
+  return menu(anchor, items);
+}
+
+// ------------------------------------------------------------------ barra de pestañas
+let dragId = null;
+function renderTabs() {
+  const strip = $('#tabstrip');
+  const now = Date.now();
+  strip.replaceChildren(...S.tabs.tabs.map((t) => {
+    const lk = look(t);
+    const fav = h('span', { class: 'fav' });
+    if (t.favicon && !t.loading) {
+      const img = h('img', { src: t.favicon, alt: '' });
+      img.onerror = () => img.replaceWith(ic(lk.icon));
+      fav.append(img);
+    } else fav.append(ic(t.url ? 'globe' : lk.icon));
+    fav.querySelector('svg')?.style.setProperty('color', lk.color);
+    const title = t.title || (t.url ? hostOf(t.url) || t.url : 'Nueva pestaña');
+    const agent = t.agentAt && now - t.agentAt < 20000;
+    const el = h('div', {
+      class: 'tab' + (t.id === S.tabs.selectedId ? ' active' : '') + (t.loading ? ' loading' : ''),
+      '--tc': lk.color,
+      title: `${title}\n${lk.name}${t.url ? '\n' + t.url : ''}`,
+      draggable: 'true',
+      role: 'tab',
+      onmousedown: (e) => {
+        if (e.button === 0) call('selectTab', t.id);
+        if (e.button === 1) e.preventDefault();
+      },
+      onauxclick: (e) => e.button === 1 && call('closeTab', t.id),
+      oncontextmenu: (e) => {
+        e.preventDefault();
+        tabMenu(el, t);
+      },
+      ondragstart: (e) => {
+        dragId = t.id;
+        el.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+      },
+      ondragend: () => {
+        dragId = null;
+        el.classList.remove('dragging');
+        document.querySelectorAll('.drop-before').forEach((x) => x.classList.remove('drop-before'));
+      },
+      ondragover: (e) => {
+        if (!dragId) return;
+        e.preventDefault();
+        el.classList.add('drop-before');
+      },
+      ondragleave: () => el.classList.remove('drop-before'),
+      ondrop: (e) => {
+        e.preventDefault();
+        const to = S.tabs.tabs.findIndex((x) => x.id === t.id);
+        const from = S.tabs.tabs.findIndex((x) => x.id === dragId);
+        if (dragId && from !== to) call('moveTab', dragId, from < to ? to - 1 : to);
+      },
+    }, fav, h('span', { class: 'title' }, (agent ? '🤖 ' : '') + title),
+    t.audible || t.muted ? h('span', { class: 'audio', title: t.muted ? 'Activar sonido' : 'Silenciar', onmousedown: (e) => {
+      e.stopPropagation();
+      call('mute', t.id, !t.muted);
+    } }, ic(t.muted ? 'mute' : 'volume')) : null,
+    h('button', { class: 'close', title: 'Cerrar (Ctrl+W)', onmousedown: (e) => e.stopPropagation(), onclick: (e) => {
+      e.stopPropagation();
+      call('closeTab', t.id);
+    } }, ic('close')));
+    return el;
+  }));
+  strip.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function tabMenu(anchor, t) {
+  menu(anchor, [
+    { label: 'Recargar', icon: 'reload', onClick: () => call('reload', t.id) },
+    { label: 'Duplicar', icon: 'copy', onClick: () => call('duplicateTab', t.id), disabled: !t.url },
+    { label: t.muted ? 'Activar sonido' : 'Silenciar pestaña', icon: t.muted ? 'volume' : 'mute', onClick: () => call('mute', t.id, !t.muted) },
+    { label: 'Reabrir en otro contenedor…', icon: 'swap', onClick: () => containerPicker(anchor, { title: 'Reabrir en…', current: t.private ? undefined : t.containerId, onPick: (cid, p) => call('reopenIn', t.id, cid, p) }) },
+    'sep',
+    { label: 'Cerrar pestaña', icon: 'close', key: 'Ctrl+W', onClick: () => call('closeTab', t.id) },
+    { label: 'Cerrar las demás', onClick: () => call('closeOthers', t.id), disabled: S.tabs.tabs.length < 2 },
+    { label: 'Reabrir pestaña cerrada', key: 'Ctrl+Mayús+T', onClick: () => call('reopenClosed'), disabled: !S.tabs.canReopenClosed },
+  ]);
+}
+
+// ------------------------------------------------------------------ barra de herramientas
+function renderToolbar() {
+  const t = sel();
+  const lk = look(t);
+  document.documentElement.style.setProperty('--accent', lk.color === '#55636A' ? '#39FF14' : lk.color);
+  $('#btn-back').disabled = !t?.canBack;
+  $('#btn-forward').disabled = !t?.canForward;
+  $('#btn-reload').innerHTML = icon(t?.loading ? 'close' : 'reload');
+  $('#btn-reload').title = t?.loading ? 'Detener' : 'Recargar (F5)';
+  const badge = $('#container-badge');
+  badge.style.setProperty('--cc', lk.color);
+  badge.innerHTML = icon(lk.icon) + `<span>${esc(lk.name)}</span>`;
+
+  const addr = $('#address');
+  if (!S.editingAddress) {
+    const shown = t?.blockedNav ? t.blockedNav.url : t?.error ? t.error.url || t.url : t?.url || '';
+    if (addr.value !== shown) addr.value = shown;
+  }
+  const secure = $('#secure-icon');
+  const url = t?.url || '';
+  secure.className = t?.private ? 'private' : url.startsWith('https:') ? 'secure' : url ? 'insecure' : '';
+  secure.innerHTML = url ? icon(t?.private ? 'private' : url.startsWith('https:') ? 'lock' : 'globe') : icon('search');
+  secure.title = url.startsWith('https:') ? 'Conexión segura (HTTPS)' : url ? 'Conexión no segura' : '';
+
+  const isWeb = /^https?:/.test(url);
+  const shield = $('#btn-shield');
+  shield.hidden = !isWeb;
+  const site = hostOf(url);
+  const exempt = site && S.data.shield.some((d) => site === d || site.endsWith('.' + d));
+  const state = !S.data.settings.adBlock ? 'off-global' : exempt ? 'off-site' : 'on';
+  shield.className = 'icon-btn ' + state;
+  shield.innerHTML = icon('shield') + (state === 'on' && t?.blocked ? `<span class="badge">${t.blocked > 99 ? '99+' : t.blocked}</span>` : '');
+  const star = $('#btn-star');
+  star.hidden = !isWeb;
+  const marked = S.data.bookmarks.some((b) => b.url === url);
+  star.className = 'icon-btn' + (marked ? ' on' : '');
+  star.innerHTML = icon(marked ? 'star' : 'starBorder');
+  star.title = marked ? 'Quitar de favoritos (Ctrl+D)' : 'Añadir a favoritos (Ctrl+D)';
+
+  const sb = $('#btn-scripts');
+  if (sb) {
+    const n = t?.scripts?.length || 0;
+    sb.hidden = !S.data.settings.userScripts;
+    sb.innerHTML = icon('script') + (n ? `<span class="badge">${n}</span>` : '');
+    sb.title = n ? `${n} scripts activos en esta página` : 'Scripts de usuario';
+  }
+  const dl = $('#btn-downloads');
+  dl.innerHTML = icon('download') + (S.data.downloadsActive ? `<span class="badge">${S.data.downloadsActive}</span>` : '');
+}
+
+function renderFind() {
+  const t = sel();
+  const bar = $('#findbar');
+  const show = !!t?.find;
+  if (bar.hidden === show) bar.hidden = !show;
+  if (show) $('#find-count').textContent = t.find.text ? `${t.find.ordinal || 0}/${t.find.matches || 0}` : '';
+}
+
+let popupTimer = null;
+function renderPopupBar() {
+  const p = S.tabs.blockedPopup;
+  const bar = $('#popupbar');
+  if (!p) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  bar.replaceChildren(
+    ic('block'),
+    h('span', { class: 'msg' }, `Ventana emergente bloqueada: ${hostOf(p.url) || p.url}`),
+    h('button', { class: 'btn', onclick: () => call('openBlockedPopup') }, 'Abrir'),
+    p.openerSite ? h('button', { class: 'btn ghost', onclick: () => call('allowPopups', p.openerSite) }, `Permitir en ${p.openerSite}`) : null,
+    h('button', { class: 'icon-btn small', title: 'Cerrar', onclick: () => call('dismissBlockedPopup') }, ic('close')),
+  );
+  clearTimeout(popupTimer);
+  popupTimer = setTimeout(() => call('dismissBlockedPopup'), 12000);
+}
+
+// ------------------------------------------------------------------ contenido (inicio, avisos, paneles)
+let lastPageKey = '';
+function renderPage(force = false) {
+  const t = sel();
+  const page = $('#page');
+  let key;
+  if (S.panel) key = 'panel:' + S.panel + ':' + (S.panelArg || '');
+  else if (!t) key = 'none';
+  else if (t.blockedNav) key = 'blocked:' + t.id + t.blockedNav.url;
+  else if (t.error) key = 'error:' + t.id + t.error.code + t.error.url;
+  else if (!t.url) key = 'start:' + t.id + ':' + t.containerId + t.private;
+  else key = 'web';
+  if (!force && key === lastPageKey) return;
+  lastPageKey = key;
+  if (S.panel) return renderPanel();
+  page.replaceChildren();
+  if (key === 'web' || key === 'none') return;
+  if (t.blockedNav) page.append(blockedPage(t));
+  else if (t.error) page.append(errorPage(t));
+  else page.append(startPage(t));
+}
+
+function startPage(t) {
+  const lk = look(t);
+  const chips = h('div', { class: 'chips' },
+    h('span', { class: 'chip' + (!t.private && !t.containerId ? ' selected' : ''), '--cc': '#55636A', onclick: () => call('reopenIn', t.id, null, false) }, ic('block'), 'Sin contenedor'),
+    ...S.data.containers.map((c) => h('span', { class: 'chip' + (!t.private && t.containerId === c.id ? ' selected' : ''), '--cc': c.color, onclick: () => call('reopenIn', t.id, c.id, false) }, ic(c.icon), c.name)),
+    h('span', { class: 'chip' + (t.private ? ' selected' : ''), '--cc': '#B388FF', onclick: () => call('reopenIn', t.id, null, true) }, ic('private'), 'Privada'),
+  );
+  const tiles = h('div', { class: 'tiles' }, ...S.data.bookmarks.slice(0, 12).map((b) => h('div', { class: 'tile', title: b.url, onclick: () => call('navigate', t.id, b.url) }, h('div', { class: 't' }, b.title || hostOf(b.url)), h('div', { class: 'u' }, hostOf(b.url)))));
+  return h('div', { class: 'start' },
+    h('div', { class: 'logo' }, 'kap', h('span', {}, 'sula'), h('span', { class: 'cursor' }, '_')),
+    h('div', { class: 'prompt' }, t.private ? '~$ sesión privada: nada se guarda al cerrarla' : `~$ contenedor: ${lk.name.toLowerCase()}`),
+    h('div', { class: 'start-search', onclick: () => focusAddress() }, ic('search'), 'Buscar o escribir dirección'),
+    h('div', { class: 'section-label' }, 'abrir esta pestaña en'),
+    chips,
+    S.data.bookmarks.length ? h('div', { class: 'section-label' }, 'favoritos') : null,
+    S.data.bookmarks.length ? tiles : null,
+  );
+}
+
+function blockedPage(t) {
+  return h('div', { class: 'notice danger' },
+    h('div', { class: 'big' }, ic('shield')),
+    h('h1', {}, 'Kapsula bloqueó este sitio'),
+    h('p', {}, 'Las listas de filtros marcan este sitio como publicidad, rastreo o riesgo (descargas falsas, estafas, malware). Por eso no se abrió.'),
+    h('p', { class: 'code' }, t.blockedNav.url),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary', onclick: () => call('dismissBlocked', t.id) }, 'Volver a un lugar seguro'),
+      h('button', { class: 'btn danger', onclick: () => call('proceedBlocked', t.id) }, 'Continuar de todos modos')));
+}
+
+const ERRORS = {
+  '-105': 'No se encontró la dirección del servidor.',
+  '-106': 'No hay conexión a internet.',
+  '-102': 'El servidor rechazó la conexión.',
+  '-118': 'El servidor tardó demasiado en responder.',
+  '-7': 'El servidor tardó demasiado en responder.',
+  '-200': 'El certificado del sitio no es válido.',
+  '-201': 'El certificado del sitio no es válido.',
+  '-202': 'El certificado del sitio no es de confianza.',
+  '-137': 'No se pudo resolver el nombre del sitio.',
+  '-21': 'La red cambió durante la carga.',
+  '-100': 'Se cerró la conexión.',
+  '-101': 'Se reinició la conexión.',
+  '-310': 'El sitio redirige demasiadas veces.',
+};
+function errorPage(t) {
+  const e = t.error;
+  return h('div', { class: 'notice error' },
+    h('div', { class: 'big' }, ic('warning')),
+    h('h1', {}, 'No se pudo abrir la página'),
+    h('p', {}, ERRORS[String(e.code)] || e.desc || 'Error desconocido'),
+    h('p', { class: 'code' }, `${e.url || t.url}  ·  ${e.desc || ''} (${e.code})`),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => call('reload', t.id) }, ic('reload'), 'Reintentar')));
+}
+
+// ------------------------------------------------------------------ barra de direcciones
+let suggestEntry = null;
+let suggestSel = -1;
+let suggestItems = [];
+let suggestSeq = 0;
+
+function focusAddress(prefill) {
+  const a = $('#address');
+  a.focus();
+  if (prefill != null) a.value = prefill === '?' ? '' : prefill;
+  a.select();
+}
+
+function setupAddress() {
+  const a = $('#address');
+  const box = $('#addressbox');
+  a.addEventListener('focus', () => {
+    S.editingAddress = true;
+    box.classList.add('focused');
+    setTimeout(() => a.select(), 0);
+  });
+  a.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (document.activeElement === a) return;
+      S.editingAddress = false;
+      box.classList.remove('focused');
+      closeSuggest();
+      renderToolbar();
+    }, 120);
+  });
+  a.addEventListener('input', () => updateSuggest());
+  a.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!suggestItems.length) return;
+      e.preventDefault();
+      suggestSel = (suggestSel + (e.key === 'ArrowDown' ? 1 : -1) + suggestItems.length) % suggestItems.length;
+      paintSuggest();
+      a.value = suggestItems[suggestSel].url || suggestItems[suggestSel].query;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const v = a.value.trim();
+      if (!v) return;
+      submitAddress(v, e.altKey || e.ctrlKey);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeSuggest();
+      S.editingAddress = false;
+      renderToolbar();
+      a.select();
+      call('focusPage');
+    }
+  });
+}
+
+function submitAddress(v, newTab) {
+  closeSuggest();
+  S.editingAddress = false;
+  $('#address').blur();
+  const t = sel();
+  if (newTab || !t) call('newTab', { url: v, containerId: t?.containerId, private: t?.private });
+  else call('navigate', t.id, v);
+}
+
+async function updateSuggest() {
+  const q = $('#address').value.trim();
+  const seq = ++suggestSeq;
+  if (!q) return closeSuggest();
+  const list = await call('suggest', q);
+  if (seq !== suggestSeq || document.activeElement !== $('#address')) return;
+  suggestItems = [{ query: q }, ...list];
+  suggestSel = -1;
+  if (!suggestEntry) {
+    const el = h('div', { class: 'suggest' });
+    suggestEntry = { el };
+    $('#layer').append(el);
+    overlayOn();
+  }
+  paintSuggest();
+}
+
+function paintSuggest() {
+  if (!suggestEntry) return;
+  const box = $('#addressbox').getBoundingClientRect();
+  const el = suggestEntry.el;
+  el.style.left = box.left + 'px';
+  el.style.top = box.bottom + 4 + 'px';
+  el.style.width = box.width + 'px';
+  el.replaceChildren(...suggestItems.map((s, i) => h('div', {
+    class: 'mi' + (i === suggestSel ? ' sel' : ''),
+    onmousedown: (e) => {
+      e.preventDefault();
+      submitAddress(s.url || s.query);
+    },
+  }, ic(s.query ? 'search' : s.fromBookmark ? 'bookmark' : 'history'), h('span', { class: 't' }, s.query ? s.query : s.title || s.url), h('span', { class: 'u' }, s.query ? '— buscar o ir' : s.url))));
+}
+
+function closeSuggest() {
+  suggestSeq++;
+  suggestItems = [];
+  if (!suggestEntry) return;
+  suggestEntry.el.remove();
+  suggestEntry = null;
+  overlayOff();
+}
+
+// ------------------------------------------------------------------ escudo, fuego, menú, scripts
+function shieldPanel() {
+  const t = sel();
+  if (!t?.url) return;
+  const site = hostOf(t.url);
+  const base = S.data.shield.find((d) => site === d || site.endsWith('.' + d));
+  const global = S.data.settings.adBlock;
+  const on = global && !base;
+  const sw = h('button', { class: 'switch' + (on ? ' on' : ''), disabled: !global, onclick: () => {
+    closeLayer(entry);
+    call('setSiteBlocking', t.id, !on);
+  } });
+  const panel = h('div', { class: 'menu shield-panel' },
+    h('div', { class: 'mono dim small' }, site),
+    h('div', { class: 'row', style: { justifyContent: 'space-between', margin: '10px 0' } }, h('div', {}, h('div', { class: 'count' }, String(on ? t.blocked : 0)), h('div', { class: 'dim small' }, 'elementos bloqueados en esta página')), ic('shield')),
+    h('div', { class: 'setting', style: { padding: '8px 0' } }, h('div', { class: 'main' }, 'Bloquear anuncios en este sitio', h('div', { class: 's' }, global ? 'Se aplica en todos los contenedores. La página se recarga.' : 'El bloqueador está desactivado en Ajustes.')), sw),
+    h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: () => {
+      closeLayer(entry);
+      openPanel('settings');
+    } }, 'Ajustes del bloqueador')));
+  panel.querySelector('.row svg').style.cssText = `width:40px;height:40px;color:${on ? 'var(--neon)' : 'var(--amber)'}`;
+  const entry = openLayer(panel);
+  const r = $('#btn-shield').getBoundingClientRect();
+  panel.style.left = Math.min(r.left, innerWidth - 310) + 'px';
+  panel.style.top = r.bottom + 6 + 'px';
+}
+
+function fireDialog(preset) {
+  const t = sel();
+  const lk = look(t);
+  const site = t?.url && /^https?:/.test(t.url) ? hostOf(t.url) : null;
+  let mode = preset?.mode || 'container';
+  const hist = h('input', { type: 'checkbox' });
+  const opt = (value, title, sub) => {
+    const el = h('label', { class: 'opt' + (mode === value ? ' sel' : ''), onclick: () => {
+      mode = value;
+      body.querySelectorAll('label.opt').forEach((x) => x.classList.toggle('sel', x === el));
+    } }, h('div', {}, h('div', {}, title), h('div', { class: 's' }, sub)));
+    return el;
+  };
+  const body = h('div', {},
+    h('p', {}, 'Solo afecta a ', h('b', { style: { color: lk.color } }, lk.name), '. Los demás contenedores y sus sesiones no se tocan.'),
+    opt('container', t?.private ? 'Cerrar todas las pestañas privadas' : 'Limpiar este contenedor', t?.private ? 'Se borra la sesión privada completa.' : 'Cierra sus pestañas y borra cookies, localStorage, IndexedDB, caché y service workers. Conserva el contenedor, su nombre, su color y sus reglas.'),
+    site && !t.private ? opt('site', `Limpiar solo ${site}`, 'Borra cookies y datos de este sitio dentro del contenedor y recarga la pestaña.') : null,
+    t?.private ? null : h('label', { class: 'check' }, hist, 'Borrar también el historial de este contenedor'),
+  );
+  dialog({
+    title: '🔥 Limpiar',
+    body,
+    actions: [
+      { label: 'Cancelar' },
+      { label: 'Limpiar', cls: 'fire', icon: 'fire', onClick: () => {
+        const history = hist.checked;
+        fireAnimation(() => {
+          if (mode === 'site') call('fireSite', t.id, history);
+          else call('fireContainer', t?.containerId || null, !!t?.private, history);
+        });
+      } },
+    ],
+  });
+}
+
+function fireAnimation(action) {
+  const box = $('#fire-anim');
+  box.replaceChildren(h('div', { class: 'glow' }));
+  for (let i = 0; i < 26; i++) {
+    const w = 80 + Math.random() * 160;
+    box.append(h('div', { class: 'flame', '--x': Math.random() * 100 - 5 + 'vw', '--w': w + 'px', '--h': w * 1.6 + 'px', '--d': 0.9 + Math.random() * 0.7 + 's', '--delay': Math.random() * 0.35 + 's' }));
+  }
+  box.hidden = false;
+  setTimeout(action, 700);
+  setTimeout(() => {
+    box.hidden = true;
+    box.replaceChildren();
+  }, 1900);
+}
+
+function mainMenu() {
+  const t = sel();
+  const hasPage = !!t?.url && /^https?:/.test(t.url);
+  const zoomRow = h('div', { class: 'zoom' }, h('span', {}, 'Zoom'),
+    h('button', { class: 'icon-btn small', onclick: () => call('zoom', t?.id, 'out') }, '−'),
+    h('span', { class: 'mono', style: { flex: 'none', width: '46px', textAlign: 'center' } }, Math.round((t?.zoom || 1) * 100) + '%'),
+    h('button', { class: 'icon-btn small', onclick: () => call('zoom', t?.id, 'in') }, ic('add')),
+    h('button', { class: 'icon-btn small', title: 'Pantalla completa (F11)', onclick: () => call('toggleFullscreen') }, ic('fullscreen')));
+  menu($('#btn-menu'), [
+    { label: 'Nueva pestaña', icon: 'add', key: 'Ctrl+T', onClick: () => call('newTab', {}) },
+    { label: 'Nueva pestaña en…', icon: 'containers', onClick: () => containerPicker($('#btn-menu'), { title: 'Nueva pestaña en…', onPick: (cid, p) => call('newTab', { containerId: cid, private: p }) }) },
+    { label: 'Nueva pestaña privada', icon: 'private', key: 'Ctrl+Mayús+N', onClick: () => call('newTab', { private: true }) },
+    'sep',
+    { label: 'Favoritos', icon: 'bookmark', key: 'Ctrl+Mayús+B', onClick: () => openPanel('bookmarks') },
+    { label: 'Historial', icon: 'history', key: 'Ctrl+H', onClick: () => openPanel('history') },
+    { label: 'Descargas', icon: 'download', key: 'Ctrl+J', onClick: () => openPanel('downloads') },
+    { label: 'Contenedores', icon: 'containers', onClick: () => openPanel('containers') },
+    { label: 'Reglas por dominio', icon: 'rules', onClick: () => openPanel('rules') },
+    { label: 'Scripts de usuario', icon: 'script', onClick: () => openPanel('scripts') },
+    'sep',
+    hasPage ? { label: 'Abrir siempre este sitio en…', icon: 'rules', onClick: () => containerPicker($('#btn-menu'), { title: `Abrir siempre ${hostOf(t.url)} en…`, showNone: false, showPrivate: false, onPick: async (cid) => {
+      const d = await call('assignSite', t.id, cid);
+      if (d) toast(`${d} se abrirá siempre en ${containerOf(cid)?.name}`);
+    } }) } : null,
+    { label: 'Buscar en la página', icon: 'findPage', key: 'Ctrl+F', onClick: () => openFind(), disabled: !hasPage },
+    { node: zoomRow },
+    { label: 'Imprimir…', icon: 'print', key: 'Ctrl+P', onClick: () => call('print', t.id), disabled: !hasPage },
+    { label: 'Guardar página como…', icon: 'save', key: 'Ctrl+S', onClick: () => call('savePage', t.id), disabled: !hasPage },
+    { label: 'Herramientas de desarrollador', icon: 'code', key: 'F12', onClick: () => call('devtools', t.id), disabled: !t?.url },
+    'sep',
+    { label: 'Ajustes', icon: 'settings', key: 'Ctrl+,', onClick: () => openPanel('settings') },
+    { label: 'Salir', icon: 'exit', onClick: () => call('quit') },
+  ], { align: 'right', width: 330 });
+}
+
+function scriptsMenu() {
+  const t = sel();
+  const running = (t?.scripts || []).map((id) => S.scripts?.find((s) => s.id === id)).filter(Boolean);
+  const items = [];
+  if (running.length) {
+    items.push({ header: 'Activos en esta página' });
+    for (const s of running) items.push({ label: s.name, icon: 'check', color: 'var(--neon)', onClick: () => openPanel('script-edit', s.id) });
+  } else items.push({ header: 'Ningún script activo en esta página' });
+  if (t?.scriptMenu?.length) {
+    items.push('sep', { header: 'Comandos' });
+    for (const c of t.scriptMenu) items.push({ label: c.name, icon: 'play', onClick: () => call('runScriptCommand', t.id, c.id) });
+  }
+  items.push('sep');
+  if (t?.url && /^https?:/.test(t.url)) items.push({ label: `Nuevo script para ${hostOf(t.url)}`, icon: 'add', onClick: () => openPanel('script-edit', 'new:' + hostOf(t.url)) });
+  items.push({ label: 'Administrar scripts', icon: 'script', onClick: () => openPanel('scripts') });
+  menu($('#btn-scripts'), items, { align: 'right', width: 300 });
+}
+
+function openFind() {
+  const t = sel();
+  if (!t?.url) return;
+  call('find', t.id, '', {});
+  setTimeout(() => {
+    $('#find-input').focus();
+    $('#find-input').select();
+  }, 30);
+}
+
+function setupFind() {
+  const input = $('#find-input');
+  input.addEventListener('input', () => call('find', sel()?.id, input.value, {}));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') call('find', sel()?.id, input.value, { forward: !e.shiftKey, findNext: true });
+    if (e.key === 'Escape') {
+      call('stopFind', sel()?.id);
+      call('focusPage');
+    }
+  });
+  $('#find-next').append(ic('down'));
+  $('#find-prev').append(ic('up'));
+  $('#find-close').append(ic('close'));
+  $('#find-next').onclick = () => call('find', sel()?.id, input.value, { forward: true, findNext: true });
+  $('#find-prev').onclick = () => call('find', sel()?.id, input.value, { forward: false, findNext: true });
+  $('#find-close').onclick = () => call('stopFind', sel()?.id);
+}
+
+// ------------------------------------------------------------------ paneles de pantalla completa
+async function openPanel(name, arg = null) {
+  closeAllLayers();
+  closeSuggest();
+  S.panel = name;
+  S.panelArg = arg;
+  syncOverlay();
+  renderPage(true);
+}
+
+function closePanel() {
+  S.panel = null;
+  S.panelArg = null;
+  syncOverlay();
+  renderPage(true);
+}
+
+function panelShell(title, actions, ...body) {
+  return h('div', { class: 'panel' },
+    h('div', { class: 'panel-head' }, h('h1', {}, title), ...(actions || []), h('button', { class: 'icon-btn', title: 'Cerrar (Esc)', onclick: closePanel }, ic('close'))),
+    ...body);
+}
+
+async function renderPanel() {
+  const page = $('#page');
+  const name = S.panel;
+  const renderers = { containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent };
+  const fn = renderers[name];
+  if (!fn) return closePanel();
+  const scroll = page.scrollTop;
+  const node = await fn(S.panelArg);
+  if (S.panel !== name) return;
+  page.replaceChildren(node);
+  page.scrollTop = scroll;
+}
+const refreshPanel = () => S.panel && renderPanel();
+
+function cbadge(lk) {
+  const b = h('span', { class: 'cbadge', '--cc': lk.color });
+  b.append(ic(lk.icon));
+  return b;
+}
+
+// contenedores
+function panelContainers() {
+  const counts = {};
+  for (const r of S.data.rules) counts[r.containerId] = (counts[r.containerId] || 0) + 1;
+  const fireBtn = (cid, label) => h('button', { class: 'icon-btn', title: 'Limpiar ' + label, onclick: async () => {
+    if (await confirmDialog(`Limpiar ${label}`, 'Se cerrarán sus pestañas y se borrarán cookies, almacenamiento, caché y service workers. El contenedor, su nombre, su color y sus reglas se conservan.', 'Limpiar', true)) fireAnimation(() => call('fireContainer', cid, false, false));
+  } }, ic('fire'));
+  const rows = [
+    h('div', { class: 'item' }, cbadge(lookOf(null, false)), h('div', { class: 'main' }, h('div', { class: 't' }, 'Sin contenedor'), h('div', { class: 's' }, 'Sesión predeterminada')), h('div', { class: 'acts show' }, fireBtn(null, 'Sin contenedor'))),
+    ...S.data.containers.map((c, i) => h('div', { class: 'item' }, cbadge(c),
+      h('div', { class: 'main' }, h('div', { class: 't' }, c.name), h('div', { class: 's' }, `${counts[c.id] || 0} reglas${c.id === S.data.settings.mcpAgentContainerId ? ' · usado por el agente de IA' : ''}`)),
+      h('div', { class: 'acts show' },
+        h('button', { class: 'icon-btn', title: 'Subir', disabled: i === 0, onclick: () => call('moveContainer', c.id, -1) }, ic('up')),
+        h('button', { class: 'icon-btn', title: 'Bajar', disabled: i === S.data.containers.length - 1, onclick: () => call('moveContainer', c.id, 1) }, ic('down')),
+        h('button', { class: 'icon-btn', title: 'Nueva pestaña aquí', onclick: () => {
+          closePanel();
+          call('newTab', { containerId: c.id });
+        } }, ic('add')),
+        h('button', { class: 'icon-btn', title: 'Editar', onclick: () => editContainer(c) }, ic('edit')),
+        fireBtn(c.id, c.name),
+        h('button', { class: 'icon-btn', title: 'Eliminar', onclick: async () => {
+          if (await confirmDialog(`Eliminar «${c.name}»`, 'Se cerrarán sus pestañas y se borrarán sus cookies, datos, reglas e historial. No se puede deshacer.', 'Eliminar', true)) call('deleteContainer', c.id);
+        } }, ic('delete'))))),
+  ];
+  return panelShell('Contenedores', [
+    h('button', { class: 'btn danger', onclick: async () => {
+      if (await confirmDialog('Limpiar todo', 'Se cerrarán todas las pestañas y se borrarán las sesiones de todos los contenedores (cookies, almacenamiento, caché). Los contenedores y sus reglas se conservan.', 'Limpiar todo', true)) fireAnimation(() => call('fireAll', false));
+    } }, ic('fire'), 'Limpiar todo'),
+    h('button', { class: 'btn primary', onclick: () => editContainer(null) }, ic('add'), 'Nuevo contenedor'),
+  ], h('p', { class: 'dim' }, 'Cada contenedor tiene su propia sesión: cookies, localStorage, IndexedDB, caché y service workers aislados. Favoritos, historial y ajustes se comparten.'), h('div', { class: 'list' }, rows));
+}
+
+function editContainer(c) {
+  let color = c?.color || CONTAINER_COLORS[S.data.containers.length % CONTAINER_COLORS.length];
+  let iconName = c?.icon || 'fingerprint';
+  const name = h('input', { type: 'text', value: c?.name || '', placeholder: 'Nombre', maxlength: '40' });
+  const pal = h('div', { class: 'palette' });
+  const icons = h('div', { class: 'icons' });
+  const paint = () => {
+    pal.replaceChildren(...CONTAINER_COLORS.map((col) => h('button', { class: 'sw' + (col === color ? ' sel' : ''), '--c': col, onclick: () => {
+      color = col;
+      paint();
+    } })));
+    icons.style.setProperty('--cc', color);
+    icons.replaceChildren(...CONTAINER_ICONS.map((n) => {
+      const b = h('button', { class: n === iconName ? 'sel' : '', title: n, onclick: () => {
+        iconName = n;
+        paint();
+      } });
+      b.append(ic(n));
+      return b;
+    }));
+  };
+  paint();
+  dialog({
+    title: c ? 'Editar contenedor' : 'Nuevo contenedor',
+    body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'nombre'), name), h('div', { class: 'field' }, h('span', {}, 'color'), pal), h('div', { class: 'field' }, h('span', {}, 'ícono'), icons)),
+    actions: [
+      { label: 'Cancelar' },
+      { label: c ? 'Guardar' : 'Crear', cls: 'primary', onClick: async () => {
+        if (!name.value.trim()) {
+          name.focus();
+          return false;
+        }
+        if (c) await call('updateContainer', c.id, { name: name.value, color, icon: iconName });
+        else await call('createContainer', name.value, color, iconName);
+      } },
+    ],
+  });
+}
+
+// reglas
+function panelRules() {
+  const domain = h('input', { type: 'text', placeholder: 'ejemplo.com', style: { flex: '1' } });
+  const select = h('select', {}, ...S.data.containers.map((c) => h('option', { value: c.id }, c.name)));
+  const sub = h('input', { type: 'checkbox', checked: true });
+  const add = async () => {
+    if (!S.data.containers.length) return toast('Primero crea un contenedor');
+    const d = await call('setRule', domain.value, select.value, sub.checked);
+    if (!d) return toast('Dominio no válido');
+    domain.value = '';
+  };
+  domain.addEventListener('keydown', (e) => e.key === 'Enter' && add());
+  const rows = S.data.rules.slice().sort((a, b) => a.domain.localeCompare(b.domain)).map((r) => {
+    const c = containerOf(r.containerId);
+    const s = h('select', { onchange: () => call('setRule', r.domain, s.value, r.includeSubdomains) }, ...S.data.containers.map((x) => h('option', { value: x.id, selected: x.id === r.containerId }, x.name)));
+    return h('div', { class: 'item' }, cbadge(c || lookOf(null)), h('div', { class: 'main' }, h('div', { class: 't mono' }, r.domain), h('div', { class: 's' }, r.includeSubdomains ? 'incluye subdominios' : 'solo este dominio')), s,
+      h('button', { class: 'icon-btn', title: 'Eliminar regla', onclick: () => call('deleteRule', r.id) }, ic('delete')));
+  });
+  return panelShell('Reglas por dominio', null,
+    h('p', { class: 'dim' }, 'Los sitios con regla se abren siempre en su contenedor. La regla más específica gana e incluye subdominios.'),
+    h('div', { class: 'row', style: { marginBottom: '16px' } }, domain, select, h('label', { class: 'row small' }, sub, 'subdominios'), h('button', { class: 'btn primary', onclick: add }, ic('add'), 'Agregar')),
+    h('div', { class: 'list' }, rows.length ? rows : h('div', { class: 'empty' }, 'Sin reglas. Usa el menú → «Abrir siempre este sitio en…» o agrégalas aquí.')));
+}
+
+// favoritos
+function panelBookmarks() {
+  const q = h('input', { type: 'search', class: 'searchbox', placeholder: 'Buscar en favoritos' });
+  const list = h('div', { class: 'list' });
+  const paint = () => {
+    const s = q.value.toLowerCase();
+    const items = S.data.bookmarks.filter((b) => !s || b.url.toLowerCase().includes(s) || (b.title || '').toLowerCase().includes(s));
+    list.replaceChildren(...(items.length ? items.map((b) => h('div', { class: 'item', ondblclick: () => openUrl(b.url) },
+      ic('bookmark'), h('div', { class: 'main', onclick: () => openUrl(b.url) }, h('div', { class: 't' }, b.title || b.url), h('div', { class: 's' }, b.url)),
+      h('div', { class: 'acts' },
+        h('button', { class: 'icon-btn', title: 'Abrir en pestaña nueva', onclick: () => call('newTab', { url: b.url }) }, ic('add')),
+        h('button', { class: 'icon-btn', title: 'Editar', onclick: () => editBookmark(b) }, ic('edit')),
+        h('button', { class: 'icon-btn', title: 'Eliminar', onclick: () => call('deleteBookmark', b.id) }, ic('delete'))))) : [h('div', { class: 'empty' }, 'Sin favoritos')]));
+  };
+  q.addEventListener('input', paint);
+  paint();
+  return panelShell('Favoritos', [q], list);
+}
+
+function editBookmark(b) {
+  const title = h('input', { type: 'text', value: b.title || '' });
+  const url = h('input', { type: 'text', value: b.url });
+  dialog({ title: 'Editar favorito', body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'título'), title), h('label', { class: 'field' }, h('span', {}, 'dirección'), url)), actions: [{ label: 'Cancelar' }, { label: 'Guardar', cls: 'primary', onClick: () => call('updateBookmark', b.id, title.value, url.value) }] });
+}
+
+function openUrl(url) {
+  const t = sel();
+  closePanel();
+  if (t && !t.url) call('navigate', t.id, url);
+  else call('newTab', { url, containerId: t?.containerId, private: t?.private });
+}
+
+// historial
+async function panelHistory() {
+  const q = h('input', { type: 'search', class: 'searchbox', placeholder: 'Buscar en el historial' });
+  const list = h('div', { class: 'list' });
+  const fmtDay = (d) => {
+    const today = new Date();
+    const y = new Date(Date.now() - 864e5);
+    if (d.toDateString() === today.toDateString()) return 'Hoy';
+    if (d.toDateString() === y.toDateString()) return 'Ayer';
+    return d.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() !== today.getFullYear() ? 'numeric' : undefined });
+  };
+  const paint = async () => {
+    const items = await call('history', q.value, 400);
+    const out = [];
+    let day = '';
+    for (const e of items) {
+      const d = new Date(e.visitedAt);
+      const label = fmtDay(d);
+      if (label !== day) {
+        day = label;
+        out.push(h('div', { class: 'day' }, label));
+      }
+      const lk = lookOf(e.containerId, false);
+      out.push(h('div', { class: 'item' },
+        h('span', { class: 'time' }, d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })),
+        h('div', { class: 'main', onclick: () => {
+          closePanel();
+          call('newTab', { url: e.url, containerId: e.containerId });
+        } }, h('div', { class: 't' }, e.title || e.url), h('div', { class: 's' }, e.url)),
+        h('span', { class: 'cdot', '--cc': lk.color }, lk.name),
+        h('div', { class: 'acts' }, h('button', { class: 'icon-btn', title: 'Eliminar', onclick: async () => {
+          await call('deleteHistory', e.id);
+          paint();
+        } }, ic('delete')))));
+    }
+    list.replaceChildren(...(out.length ? out : [h('div', { class: 'empty' }, 'El historial está vacío')]));
+  };
+  let timer;
+  q.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(paint, 150);
+  });
+  await paint();
+  return panelShell('Historial', [q, h('button', { class: 'btn danger', onclick: async () => {
+    if (await confirmDialog('Borrar historial', 'Se borrará todo el historial de navegación de todos los contenedores.', 'Borrar', true)) {
+      await call('clearHistory');
+      paint();
+    }
+  } }, 'Borrar historial')], h('p', { class: 'dim small' }, 'Cada visita muestra el contenedor en el que se abrió; al tocarla se abre en ese mismo contenedor. Las pestañas privadas no guardan historial.'), list);
+}
+
+// descargas
+async function panelDownloads() {
+  const list = await call('downloads');
+  const fmt = (n) => (n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B');
+  const states = { completed: 'Completada', cancelled: 'Cancelada', interrupted: 'Interrumpida', progressing: 'Descargando' };
+  const rows = list.map((d) => {
+    const prog = d.state === 'progressing';
+    const pct = d.total > 0 ? Math.round((d.received / d.total) * 100) : null;
+    return h('div', { class: 'item' }, ic(prog ? 'download' : d.state === 'completed' ? 'check' : 'warning'),
+      h('div', { class: 'main', onclick: () => d.state === 'completed' && call('openDownload', d.id) },
+        h('div', { class: 't' }, d.filename),
+        h('div', { class: 's' }, prog ? `${fmt(d.received)}${d.total ? ' de ' + fmt(d.total) : ''}${d.paused ? ' · en pausa' : ''}` : `${states[d.state] || d.state}${d.total ? ' · ' + fmt(d.total) : ''} · ${hostOf(d.url)}`),
+        prog ? h('div', { class: 'progress' }, h('div', { style: { width: (pct ?? 30) + '%' } })) : null),
+      h('div', { class: 'acts show' },
+        prog ? h('button', { class: 'icon-btn', title: d.paused ? 'Reanudar' : 'Pausar', onclick: () => call(d.paused ? 'resumeDownload' : 'pauseDownload', d.id) }, ic(d.paused ? 'play' : 'pause')) : null,
+        prog ? h('button', { class: 'icon-btn', title: 'Cancelar', onclick: () => call('cancelDownload', d.id) }, ic('close')) : null,
+        d.state === 'completed' ? h('button', { class: 'icon-btn', title: 'Mostrar en la carpeta', onclick: () => call('showDownload', d.id) }, ic('folder')) : null,
+        !prog ? h('button', { class: 'icon-btn', title: 'Quitar de la lista', onclick: () => call('removeDownload', d.id) }, ic('delete')) : null));
+  });
+  return panelShell('Descargas', [
+    h('button', { class: 'btn', onclick: () => call('openDownloadsFolder') }, ic('folder'), 'Abrir carpeta'),
+    h('button', { class: 'btn', onclick: () => call('clearDownloads') }, 'Limpiar lista'),
+  ], h('div', { class: 'list' }, rows.length ? rows : h('div', { class: 'empty' }, 'Sin descargas')));
+}
+
+// ajustes
+function sw(on, onChange, disabled) {
+  const b = h('button', { class: 'switch' + (on ? ' on' : ''), disabled, onclick: () => onChange(!on) });
+  return b;
+}
+function setting(title, sub, control) {
+  return h('div', { class: 'setting' }, h('div', { class: 'main' }, h('div', {}, title), sub ? h('div', { class: 's' }, sub) : null), control);
+}
+const setS = (name, value) => call('setSetting', name, value);
+
+function panelSettings() {
+  const s = S.data.settings;
+  const engine = h('select', { onchange: () => setS('searchEngine', engine.value) }, ...S.info.engines.map((e) => h('option', { value: e.id, selected: e.id === s.searchEngine }, e.label)));
+  const custom = h('input', { type: 'text', value: s.customSearch, placeholder: 'https://buscador.com/?q=%s', style: { width: '320px' }, onchange: () => setS('customSearch', custom.value.trim()) });
+  const fmtDate = (t) => (t ? new Date(t).toLocaleString('es') : 'nunca');
+  return panelShell('Ajustes', null,
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'búsqueda'),
+      setting('Motor de búsqueda', 'Se usa al escribir texto que no es una dirección.', engine),
+      s.searchEngine === 'CUSTOM' ? setting('Plantilla personalizada', 'Usa %s donde va el texto buscado.', custom) : null),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'bloqueador'),
+      setting('Bloquear anuncios y rastreadores', 'Bloqueo de red y cosmético con las listas activas. ' + (S.adblock.message || ''), sw(s.adBlock, (v) => setS('adBlock', v))),
+      h('div', { class: 'setting', onclick: () => openPanel('filters') }, h('div', { class: 'main' }, h('div', {}, 'Listas de filtros'), h('div', { class: 's' }, `Activar listas, agregar las tuyas, actualizar · última actualización: ${fmtDate(s.lastFilterUpdate)}`)), ic('forward')),
+      setting('Bloquear ventanas emergentes', 'Solo se abren las del mismo sitio o las de enlaces reales. Las demás muestran un aviso para abrirlas.', sw(s.blockPopups, (v) => setS('blockPopups', v))),
+      ...s.popupAllowed.map((site) => setting(`Ventanas permitidas en ${site}`, null, h('button', { class: 'btn ghost', onclick: () => call('removePopupSite', site) }, 'Quitar'))),
+      h('div', { class: 'setting' }, h('div', { class: 'main' }, h('div', {}, 'Sitios con el bloqueo desactivado'), h('div', { class: 's' }, S.data.shield.length ? 'Se aplican en todos los contenedores.' : 'Ninguno. Se desactiva desde el escudo de la barra.'))),
+      ...S.data.shield.map((site) => setting(h('span', { class: 'mono' }, site), null, h('button', { class: 'btn ghost', onclick: () => call('removeExemption', site) }, 'Quitar')))),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'privacidad'),
+      setting('Bloquear cookies de terceros', 'Recomendado. Algunos inicios de sesión integrados pueden requerirlas.', sw(s.blockThirdPartyCookies, (v) => setS('blockThirdPartyCookies', v))),
+      setting('JavaScript', 'Se aplica a las pestañas nuevas. Desactivarlo rompe muchos sitios.', sw(s.javascript, (v) => setS('javascript', v))),
+      h('p', { class: 'dim small', style: { padding: '0 10px' } }, 'Kapsula no tiene anuncios, rastreo ni telemetría. Cámara, micrófono, ubicación y notificaciones se niegan siempre.')),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'scripts y agentes'),
+      setting('Scripts de usuario', 'Ejecuta tus scripts en los sitios que elijas.', sw(s.userScripts, (v) => setS('userScripts', v))),
+      h('div', { class: 'setting', onclick: () => openPanel('agent') }, h('div', { class: 'main' }, h('div', {}, 'Agentes de IA (MCP)'), h('div', { class: 's' }, s.mcpEnabled ? 'Activado · un modelo puede usar los contenedores permitidos' : 'Desactivado · permite que un modelo como Claude use Kapsula')), ic('forward'))),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'pestañas'),
+      setting('Restaurar pestañas al abrir', 'Vuelve a abrir tus pestañas con su contenedor. Las privadas nunca se guardan.', sw(s.restoreTabs, (v) => setS('restoreTabs', v)))),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'navegador predeterminado'),
+      setting('Usar Kapsula para abrir enlaces', S.info.platform === 'win32' ? 'Abre la configuración de Windows: elige Kapsula como navegador web.' : 'Registra Kapsula para abrir enlaces http y https.', h('button', { class: 'btn', onclick: () => call('makeDefaultBrowser') }, 'Hacer predeterminado'))),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'acerca de'),
+      h('p', { class: 'mono small dim', style: { padding: '0 10px', lineHeight: 1.7 } }, `Kapsula ${S.info.version} · Electron ${S.info.versions.electron} · Chromium ${S.info.versions.chrome}`, h('br'), S.info.credits)),
+  );
+}
+
+// listas de filtros
+function panelFilters() {
+  const s = S.data.settings;
+  const url = h('input', { type: 'text', placeholder: 'https://ejemplo.com/lista.txt', style: { flex: 1 } });
+  const add = async () => {
+    const v = url.value.trim();
+    if (!v) return;
+    toast('Descargando lista…');
+    const err = await call('addCustomList', v);
+    if (err) toast(err);
+    else {
+      url.value = '';
+      toast('Lista agregada');
+    }
+  };
+  url.addEventListener('keydown', (e) => e.key === 'Enter' && add());
+  const rows = (S.data.filterLists || []).map((l) => setting(
+    h('span', {}, l.name, l.builtin ? null : h('span', { class: 'tag', style: { marginLeft: '6px' } }, 'propia')),
+    h('span', {}, `${l.license} · `, h('a', { class: 'link', onclick: () => call('newTab', { url: l.homepage }) }, 'sitio'), ` · actualizada: ${l.lastUpdated ? new Date(l.lastUpdated).toLocaleDateString('es') : l.builtin ? 'copia incluida' : 'nunca'}`, l.error ? h('span', { class: 'tag err', style: { marginLeft: '6px' } }, l.error) : null),
+    h('div', { class: 'row' }, l.builtin ? null : h('button', { class: 'icon-btn', title: 'Quitar lista', onclick: () => call('removeList', l.id) }, ic('delete')), sw(l.enabled, (v) => call('setListEnabled', l.id, v)))));
+  return panelShell('Listas de filtros', [h('button', { class: 'btn primary', onclick: () => {
+    toast('Actualizando listas…');
+    call('updateLists');
+  } }, ic('reload'), 'Actualizar ahora')],
+  h('p', { class: 'dim' }, `Estado: ${S.adblock.message || S.adblock.state} · Se actualizan solas cada 7 días (descarga condicional con ETag / If-Modified-Since). Última actualización: ${s.lastFilterUpdate ? new Date(s.lastFilterUpdate).toLocaleString('es') : 'nunca (se usan las copias incluidas)'}.`),
+  h('div', { class: 'list' }, rows),
+  h('div', { class: 'section-label', style: { margin: '20px 0 8px' } }, 'agregar lista propia'),
+  h('div', { class: 'row' }, url, h('button', { class: 'btn', onclick: add }, ic('add'), 'Agregar')),
+  h('p', { class: 'dim small', style: { marginTop: '22px' } }, S.info.credits));
+}
+
+// scripts de usuario
+async function panelScripts() {
+  S.scripts = await call('scripts');
+  const rows = S.scripts.map((s) => {
+    const where = s.containers.length ? s.containers.map((id) => (id === 'none' ? 'Sin contenedor' : containerOf(id)?.name || '?')).join(', ') : 'todos los contenedores';
+    return h('div', { class: 'item' },
+      ic('script'),
+      h('div', { class: 'main', onclick: () => openPanel('script-edit', s.id) },
+        h('div', { class: 't' }, s.name, s.lastError ? h('span', { class: 'tag err', style: { marginLeft: '8px' } }, 'error') : null),
+        h('div', { class: 's' }, `${s.sites.join(', ') || 'sin sitios'} · ${where}${s.private ? ' + privadas' : ''} · ${{ start: 'al iniciar', ready: 'página lista', load: 'al cargar todo' }[s.runAt]} · ${s.mode === 'page' ? 'contexto de la página' : 'aislado'}`)),
+      h('div', { class: 'acts show' },
+        h('button', { class: 'icon-btn', title: 'Editar', onclick: () => openPanel('script-edit', s.id) }, ic('edit')),
+        h('button', { class: 'icon-btn', title: 'Eliminar', onclick: async () => {
+          if (await confirmDialog(`Eliminar «${s.name}»`, 'Se borrará el script y sus datos guardados.', 'Eliminar', true)) {
+            await call('deleteScript', s.id);
+            refreshPanel();
+          }
+        } }, ic('delete')),
+        sw(s.enabled, async (v) => {
+          await call('setScriptEnabled', s.id, v);
+          refreshPanel();
+        })));
+  });
+  return panelShell('Scripts de usuario', [
+    h('button', { class: 'btn', onclick: async () => {
+      if (await call('importScripts')) refreshPanel();
+    } }, 'Importar'),
+    h('button', { class: 'btn', onclick: () => call('exportScripts', null), disabled: !S.scripts.length }, 'Exportar'),
+    h('button', { class: 'btn primary', onclick: () => openPanel('script-edit', 'new') }, ic('add'), 'Nuevo script'),
+  ],
+  h('p', { class: 'dim' }, 'Tus scripts se ejecutan solos en los sitios que elijas, en los contenedores que elijas. Los cambios se aplican al recargar la página.' + (S.data.settings.userScripts ? '' : ' Ahora están desactivados en Ajustes.')),
+  h('div', { class: 'list' }, rows.length ? rows : h('div', { class: 'empty' }, 'Aún no tienes scripts. Crea uno para cambiar cómo se ve o funciona un sitio.')));
+}
+
+async function panelScriptEdit(arg) {
+  const list = (S.scripts = await call('scripts'));
+  const isNew = String(arg).startsWith('new');
+  const s = isNew ? { sites: arg.includes(':') ? [arg.split(':')[1]] : [], exclude: [], runAt: 'ready', mode: 'isolated', containers: [], private: false, enabled: true, code: await call('scriptTemplate'), name: '', description: '' } : list.find((x) => x.id === arg);
+  if (!s) return panelShell('Script', null, h('div', { class: 'empty' }, 'No existe'));
+  const name = h('input', { type: 'text', value: s.name, placeholder: 'Nombre del script', style: { width: '100%' } });
+  const desc = h('input', { type: 'text', value: s.description, placeholder: 'Descripción (opcional)', style: { width: '100%' } });
+  const sites = h('textarea', { rows: 3, class: 'mono', placeholder: 'youtube.com\n*.ejemplo.com\nejemplo.com/ruta/*\n/expresión regular/', style: { width: '100%' } }, s.sites.join('\n'));
+  const exclude = h('textarea', { rows: 2, class: 'mono', placeholder: 'ejemplo.com/login*', style: { width: '100%' } }, s.exclude.join('\n'));
+  const runAt = h('select', {}, h('option', { value: 'start', selected: s.runAt === 'start' }, 'Al iniciar (antes que la página)'), h('option', { value: 'ready', selected: s.runAt === 'ready' }, 'Con la página lista (DOM cargado)'), h('option', { value: 'load', selected: s.runAt === 'load' }, 'Al terminar de cargar todo'));
+  const mode = h('select', {}, h('option', { value: 'isolated', selected: s.mode !== 'page' }, 'Aislado — con la API kapsula, protegido de la página'), h('option', { value: 'page', selected: s.mode === 'page' }, 'Página — acceso a las variables del sitio, sin API'));
+  const frames = h('input', { type: 'checkbox', checked: !!s.allFrames });
+  const priv = h('input', { type: 'checkbox', checked: !!s.private });
+  let chosen = new Set(s.containers);
+  const chips = h('div', { class: 'chips', style: { justifyContent: 'flex-start' } });
+  const paintChips = () => {
+    const all = chosen.size === 0;
+    chips.replaceChildren(
+      h('span', { class: 'chip' + (all ? ' selected' : ''), '--cc': '#39FF14', onclick: () => {
+        chosen = new Set();
+        paintChips();
+      } }, 'Todos'),
+      h('span', { class: 'chip' + (chosen.has('none') ? ' selected' : ''), '--cc': '#55636A', onclick: () => toggle('none') }, ic('block'), 'Sin contenedor'),
+      ...S.data.containers.map((c) => h('span', { class: 'chip' + (chosen.has(c.id) ? ' selected' : ''), '--cc': c.color, onclick: () => toggle(c.id) }, ic(c.icon), c.name)));
+  };
+  const toggle = (id) => {
+    chosen.has(id) ? chosen.delete(id) : chosen.add(id);
+    paintChips();
+  };
+  paintChips();
+  const code = h('textarea', { class: 'mono', spellcheck: 'false', style: { width: '100%', minHeight: '360px', fontSize: '12.5px', lineHeight: '1.5', tabSize: 2, whiteSpace: 'pre' } }, s.code);
+  code.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const { selectionStart: a, selectionEnd: b } = code;
+      code.setRangeText('  ', a, b, 'end');
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      save();
+    }
+  });
+  const save = async () => {
+    const saved = await call('saveScript', { id: isNew ? undefined : s.id, name: name.value, description: desc.value, sites: sites.value, exclude: exclude.value, runAt: runAt.value, mode: mode.value, allFrames: frames.checked, private: priv.checked, containers: [...chosen], code: code.value, enabled: s.enabled });
+    toast('Script guardado. Recarga la página para aplicarlo.');
+    if (isNew) openPanel('script-edit', saved.id);
+  };
+  const field = (label, el, help) => h('label', { class: 'field', style: { display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '14px' } }, h('span', { class: 'section-label' }, label), el, help ? h('span', { class: 'dim small' }, help) : null);
+  return panelShell(isNew ? 'Nuevo script' : s.name, [
+    h('button', { class: 'btn', onclick: () => openPanel('scripts') }, 'Volver'),
+    h('button', { class: 'btn primary', onclick: save }, ic('save'), 'Guardar'),
+  ],
+  s.lastError ? h('div', { class: 'notice error', style: { margin: '0 0 16px', maxWidth: 'none', padding: 0 } }, h('p', { class: 'code', style: { color: 'var(--red)' } }, 'Último error: ' + s.lastError.message)) : null,
+  field('nombre', name), field('descripción', desc),
+  field('sitios', sites, 'Uno por línea. «ejemplo.com» incluye subdominios; «www.ejemplo.com» es exacto; «*» = todos; /regex/ contra la URL completa.'),
+  field('excepciones', exclude, 'Páginas donde no debe ejecutarse (mismo formato).'),
+  h('div', { class: 'row', style: { gap: '18px', marginBottom: '14px' } }, field('cuándo', runAt), field('modo', mode)),
+  field('contenedores', chips),
+  h('div', { class: 'row', style: { gap: '18px', marginBottom: '14px' } }, h('label', { class: 'row small' }, priv, 'También en pestañas privadas'), h('label', { class: 'row small' }, frames, 'También dentro de iframes')),
+  field('código', code, 'Ctrl+S guarda. En modo aislado el objeto «kapsula» da acceso a almacenamiento, CSS, peticiones con las cookies del contenedor, avisos, pestañas y comandos.'));
+}
+
+// agentes de IA (MCP)
+async function panelAgent() {
+  const s = S.data.settings;
+  const st = await call('mcpStatus');
+  const allowed = new Set(s.mcpContainers || []);
+  const chips = h('div', { class: 'chips', style: { justifyContent: 'flex-start' } },
+    h('span', { class: 'chip' + (allowed.has('none') ? ' selected' : ''), '--cc': '#55636A', onclick: () => toggleC('none') }, ic('block'), 'Sin contenedor'),
+    ...S.data.containers.map((c) => h('span', { class: 'chip' + (allowed.has(c.id) ? ' selected' : ''), '--cc': c.color, onclick: () => toggleC(c.id) }, ic(c.icon), c.name)));
+  const toggleC = async (id) => {
+    allowed.has(id) ? allowed.delete(id) : allowed.add(id);
+    await call('mcpSet', { mcpContainers: [...allowed] });
+    refreshPanel();
+  };
+  const copyBtn = (text, label = 'Copiar') => h('button', { class: 'btn', onclick: () => {
+    call('copy', text);
+    toast('Copiado');
+  } }, ic('copy'), label);
+  const pre = (text) => h('pre', { class: 'mono small', style: { background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '8px', padding: '10px', whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'text', margin: '6px 0' } }, text);
+  const port = h('input', { type: 'number', value: s.mcpPort, min: '1024', max: '65535', style: { width: '110px' }, onchange: async () => {
+    await call('mcpSet', { mcpPort: Number(port.value) || 47321 });
+    refreshPanel();
+  } });
+  return panelShell('Agentes de IA (MCP)', null,
+    h('p', { class: 'dim' }, 'Permite que un modelo como Claude use Kapsula a través del protocolo MCP: abrir pestañas, leer páginas, hacer clic, escribir y tomar capturas. Solo escucha en tu computadora (127.0.0.1), exige un token y solo puede usar los contenedores que elijas. Nunca puede tocar pestañas privadas. Las pestañas que usa muestran 🤖.'),
+    setting('Activar servidor MCP', st.message || '', sw(s.mcpEnabled, async (v) => {
+      await call('mcpSet', { mcpEnabled: v });
+      refreshPanel();
+    })),
+    s.mcpEnabled ? h('div', {},
+      h('div', { class: 'section-label', style: { margin: '16px 0 6px' } }, 'contenedores permitidos'),
+      chips,
+      h('p', { class: 'dim small' }, 'Por defecto solo «Agente», un contenedor aparte: el modelo no ve tus sesiones de correo, banco o redes. Si permites otro contenedor, el modelo podrá usar las cuentas abiertas ahí.'),
+      setting('Permitir ejecutar JavaScript', 'Agrega la herramienta «evaluate» (ejecuta código en las páginas). Desactivado por defecto.', sw(s.mcpAllowEval, async (v) => {
+        await call('mcpSet', { mcpAllowEval: v });
+        refreshPanel();
+      })),
+      setting('Puerto', 'Cambia si otro programa usa el mismo.', port),
+      h('div', { class: 'section-label', style: { margin: '18px 0 6px' } }, 'conectar'),
+      h('p', { class: 'small' }, 'Claude Code (terminal):'), pre(st.claudeCode || ''), copyBtn(st.claudeCode || ''),
+      h('p', { class: 'small', style: { marginTop: '14px' } }, 'Claude Desktop u otro cliente con configuración JSON (requiere Node.js para mcp-remote):'), pre(st.json || ''), copyBtn(st.json || ''),
+      h('p', { class: 'small', style: { marginTop: '14px' } }, `URL: ${st.url} · Token:`), h('div', { class: 'row' }, copyBtn(st.token || '', 'Copiar token'), h('button', { class: 'btn danger', onclick: async () => {
+        if (await confirmDialog('Generar token nuevo', 'Los clientes conectados con el token anterior dejarán de funcionar.', 'Generar', true)) {
+          await call('mcpRegenerateToken');
+          refreshPanel();
+        }
+      } }, 'Generar token nuevo')),
+      h('p', { class: 'dim small', style: { marginTop: '14px' } }, 'Herramientas: list_tabs, open_tab, navigate, go_back, go_forward, reload, close_tab, read_page, snapshot, click, type, press_key, scroll, screenshot, wait_for, list_containers' + (s.mcpAllowEval ? ', evaluate' : '') + '.'),
+    ) : null);
+}
+
+// ------------------------------------------------------------------ eventos
+function render() {
+  document.body.classList.toggle('fullscreen-page', !!S.tabs.fullscreen);
+  renderTabs();
+  renderToolbar();
+  renderFind();
+  renderPopupBar();
+  renderPage();
+}
+
+function setupToolbar() {
+  $('#newtab').append(ic('add'));
+  $('#newtab-in').append(ic('caret'));
+  $('#newtab').onclick = () => call('newTab', {});
+  $('#newtab').oncontextmenu = (e) => {
+    e.preventDefault();
+    containerPicker($('#newtab'), { title: 'Nueva pestaña en…', onPick: (cid, p) => call('newTab', { containerId: cid, private: p }) });
+  };
+  $('#newtab-in').onclick = () => containerPicker($('#newtab-in'), { title: 'Nueva pestaña en…', onPick: (cid, p) => call('newTab', { containerId: cid, private: p }) });
+  $('#btn-back').append(ic('back'));
+  $('#btn-forward').append(ic('forward'));
+  $('#btn-back').onclick = () => call('back', sel()?.id);
+  $('#btn-forward').onclick = () => call('forward', sel()?.id);
+  $('#btn-reload').onclick = (e) => {
+    const t = sel();
+    if (!t) return;
+    t.loading ? call('stop', t.id) : call('reload', t.id, e.shiftKey || e.ctrlKey);
+  };
+  $('#container-badge').onclick = () => {
+    const t = sel();
+    if (!t) return;
+    const items = [{ header: t.url ? 'Reabrir en otro contenedor' : 'Contenedor de esta pestaña' }];
+    items.push({ label: 'Sin contenedor', icon: 'block', color: '#55636A', disabled: !t.private && !t.containerId, onClick: () => call('reopenIn', t.id, null, false) });
+    for (const c of S.data.containers) items.push({ label: c.name, icon: c.icon, color: c.color, disabled: !t.private && t.containerId === c.id, onClick: () => call('reopenIn', t.id, c.id, false) });
+    items.push('sep', { label: 'Pestaña privada', icon: 'private', color: '#B388FF', disabled: t.private, onClick: () => call('reopenIn', t.id, null, true) });
+    if (t.url && /^https?:/.test(t.url)) {
+      items.push('sep', { label: `Abrir siempre ${hostOf(t.url)} en…`, icon: 'rules', onClick: () => containerPicker($('#container-badge'), { title: `Abrir siempre ${hostOf(t.url)} en…`, showNone: false, showPrivate: false, onPick: async (cid) => {
+        const d = await call('assignSite', t.id, cid);
+        if (d) toast(`${d} se abrirá siempre en ${containerOf(cid)?.name}`);
+      } }) });
+    }
+    menu($('#container-badge'), items);
+  };
+  $('#btn-shield').onclick = () => shieldPanel();
+  $('#btn-star').onclick = () => toggleBookmark();
+  $('#btn-fire').append(ic('fire'));
+  $('#btn-fire').onclick = () => fireDialog();
+  $('#btn-menu').append(ic('more'));
+  $('#btn-menu').onclick = () => mainMenu();
+  $('#btn-downloads').onclick = () => openPanel('downloads');
+  const sb = h('button', { id: 'btn-scripts', class: 'icon-btn', title: 'Scripts de usuario' });
+  $('#btn-fire').before(sb);
+  sb.onclick = async () => {
+    S.scripts = await call('scripts');
+    scriptsMenu();
+  };
+}
+
+async function toggleBookmark() {
+  const t = sel();
+  if (!t?.url || !/^https?:/.test(t.url)) return;
+  const added = await call('toggleBookmark', t.url, t.title);
+  toast(added ? 'Añadido a favoritos' : 'Quitado de favoritos');
+}
+
+function setupGlobalKeys() {
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (layers.length) {
+        e.preventDefault();
+        closeLayer();
+      } else if (S.panel && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        closePanel();
+      } else if (S.panel && document.activeElement?.tagName !== 'TEXTAREA') {
+        document.activeElement.blur();
+      }
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (layers.length) closeAllLayers();
+    closeSuggest();
+  });
+}
+
+function reportBounds() {
+  const r = $('#content').getBoundingClientRect();
+  call('contentBounds', { x: r.left, y: r.top, width: r.width, height: r.height });
+}
+
+async function refreshData() {
+  S.data = await call('data');
+  render();
+  if (S.panel) renderPanel();
+}
+
+async function init() {
+  S.info = await call('init');
+  S.data = S.info.data;
+  S.tabs = S.info.tabs;
+  S.adblock = S.info.adblock;
+  setupToolbar();
+  setupAddress();
+  setupFind();
+  setupGlobalKeys();
+  new ResizeObserver(reportBounds).observe($('#content'));
+  reportBounds();
+
+  kapsula.on('tabs', (state) => {
+    const prevSel = S.tabs.selectedId;
+    S.tabs = state;
+    if (prevSel !== state.selectedId && S.panel && !S.tabs.fullscreen) {
+      /* cambiar de pestaña con un panel abierto lo mantiene abierto */
+    }
+    render();
+    if (S.panel === 'scripts' || S.panel === 'agent') return;
+  });
+  kapsula.on('toast', toast);
+  let dataTimer;
+  kapsula.on('data-changed', () => {
+    clearTimeout(dataTimer);
+    dataTimer = setTimeout(refreshData, 60);
+  });
+  kapsula.on('downloads-changed', () => {
+    clearTimeout(dataTimer);
+    dataTimer = setTimeout(refreshData, 200);
+  });
+  kapsula.on('adblock-status', (st) => {
+    S.adblock = st;
+    if (S.panel === 'filters' || S.panel === 'settings') renderPanel();
+  });
+  kapsula.on('mcp-status', () => S.panel === 'agent' && renderPanel());
+  kapsula.on('focus-address', (prefill) => {
+    if (S.panel) closePanel();
+    focusAddress(prefill);
+  });
+  kapsula.on('new-tab', async () => {
+    await call('newTab', {});
+    setTimeout(() => focusAddress(), 50);
+  });
+  kapsula.on('find', () => openFind());
+  kapsula.on('toggle-bookmark', () => toggleBookmark());
+  kapsula.on('open-panel', (name) => (name === 'fire' ? fireDialog() : openPanel(name)));
+  kapsula.on('window-fullscreen', () => setTimeout(reportBounds, 50));
+  kapsula.on('external-request', async (r) => {
+    const scheme = r.url.split(':')[0];
+    if (await confirmDialog('¿Abrir en otra aplicación?', `La página quiere abrir un enlace «${scheme}:» fuera de Kapsula:\n${r.url.slice(0, 200)}`, 'Abrir')) call('openExternal', r.url);
+  });
+  setInterval(() => {
+    // el indicador 🤖 de las pestañas usadas por el agente se apaga solo
+    if (S.tabs.tabs.some((t) => t.agentAt && Date.now() - t.agentAt < 25000)) renderTabs();
+  }, 5000);
+  render();
+  const t = sel();
+  if (t && !t.url) focusAddress();
+}
+
+init();
