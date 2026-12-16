@@ -9,6 +9,7 @@ const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/ser
 const z = require('zod');
 const { toUrl, host } = require('./urls');
 
+let pausedProbe = null; // Rastro: peticiones en pausa de una pestaña (para no bloquear las esperas)
 const WORLD = 777; // mundo aislado propio: los scripts de la página no ven las referencias
 const MAX_TEXT = 40000;
 
@@ -57,6 +58,21 @@ class McpBridge {
     this.notify = notify;
     this.server = null;
     this.status = { running: false, message: 'Apagado' };
+  }
+
+  set rastro(r) {
+    this._rastro = r;
+    pausedProbe = (tabId) => r.pausedFor(tabId);
+  }
+
+  get rastro() {
+    return this._rastro;
+  }
+
+  /** Si hay peticiones en pausa (Rastro), se avisa en vez de bloquear. */
+  pausedNote(t) {
+    const p = pausedProbe ? pausedProbe(t.id) : [];
+    return p.length ? '\n' + JSON.stringify({ state: 'paused', paused: p, hint: 'Continúa con rastro_hook_resume o descarta con rastro_hook_drop' }) : '';
   }
 
   get settings() {
@@ -228,7 +244,7 @@ class McpBridge {
       } else t = this.tabs.openTab({ url: target, containerId: cid === 'none' ? null : cid, applyRules: false });
       t.agentAt = Date.now();
       await waitLoad(t, 20000);
-      return text(`Pestaña ${t.id} abierta: ${t.title || ''}\n${t.url}`);
+      return text(`Pestaña ${t.id} abierta: ${t.title || ''}\n${t.url}${this.pausedNote(t)}`);
     });
 
     tool('navigate', 'Navega una pestaña a una URL (o búsqueda) y espera a que cargue.', { tab_id: tabId, url: z.string() }, async ({ tab_id, url }) => {
@@ -237,7 +253,7 @@ class McpBridge {
       if (this.rastro?.recording && t.rastro) this.rastro.requireHost(target);
       this.tabs.load(t, target);
       await waitLoad(t, 20000);
-      return text(`${t.title || ''}\n${t.url}${t.error ? '\nError: ' + t.error.desc : ''}${t.blockedNav ? '\nKapsula bloqueó este sitio por peligroso.' : ''}`);
+      return text(`${t.title || ''}\n${t.url}${t.error ? '\nError: ' + t.error.desc : ''}${t.blockedNav ? '\nKapsula bloqueó este sitio por peligroso.' : ''}${this.pausedNote(t)}`);
     });
 
     tool('go_back', 'Vuelve a la página anterior.', { tab_id: tabId }, async ({ tab_id }) => {
@@ -301,7 +317,7 @@ class McpBridge {
       await clickAt(wc, pos.x, pos.y);
       await sleep(400);
       await waitLoad(t, 15000);
-      return text(`Clic en ${pos.tag}. Página: ${t.url}`);
+      return text(`Clic en ${pos.tag}. Página: ${t.url}${this.pausedNote(t)}`);
     });
 
     tool('type', 'Escribe texto en un campo (lo enfoca con un clic primero). submit=true pulsa Enter al final.', {
@@ -441,6 +457,7 @@ async function waitLoad(t, timeout) {
   await sleep(50);
   while (Date.now() < end) {
     if (t.error || t.blockedNav) return;
+    if (pausedProbe && pausedProbe(t.id).length) return;
     const wc = t.view?.webContents;
     if (wc && !wc.isDestroyed() && !wc.isLoading()) return;
     await sleep(150);

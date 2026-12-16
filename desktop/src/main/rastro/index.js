@@ -9,6 +9,7 @@ const { Recorder } = require('./recorder');
 const { maskHeaders, maskBodyText, isTextual } = require('./redact');
 const { buildHar } = require('./har');
 const { buildReport } = require('./report');
+const { RastroControl } = require('./control');
 
 const MAX_OUT = 32 * 1024;
 const MAX_ROWS = 100;
@@ -30,6 +31,7 @@ class Rastro {
     this.dir = dir;
     this._db = null;
     this._recorder = null;
+    this.control = new RastroControl(this);
     tabs.navGuard = (tab, url) => this.navGuard(tab, url);
     tabs.on('view-created', (tab) => {
       if (this._recorder?.recording && this.canUse(tab)) this._recorder.attach(tab);
@@ -53,6 +55,13 @@ class Rastro {
   get recorder() {
     if (!this._recorder) {
       this._recorder = new Recorder({ db: this.db, settings: () => this.settings, tabs: this.tabs, canUse: this.canUse });
+      this._recorder.onSession = (entry, sid) => this.control.onSession(entry, sid);
+      this._recorder.onFetch = (entry, sid, m, p) => this.control.onFetchEvent(entry, sid, m, p);
+      this._recorder.beforeStop = async () => {
+        // Nada se queda colgado al detener: lo que estaba en pausa continúa.
+        for (const id of [...this.control.paused.keys()]) await this.control.resume(id).catch(() => {});
+        this.control.reset();
+      };
       this._recorder.on('status', (st) => {
         this.notify('rastro-status', st);
         this.tabs.changed();
@@ -66,7 +75,18 @@ class Rastro {
   }
 
   status() {
-    return this._recorder ? this._recorder.status() : { recording: false };
+    const st = this._recorder ? this._recorder.status() : { recording: false };
+    if (st.recording) {
+      st.paused = this.control.pausedFor(null);
+      st.hooks = this.control.hooks.length;
+      st.injections = this.control.injections.length;
+    }
+    return st;
+  }
+
+  /** Para las herramientas que esperan una carga: si hay algo en pausa en la pestaña, no se bloquean. */
+  pausedFor(tabId) {
+    return this.control.paused.size ? this.control.pausedFor(tabId) : [];
   }
 
   // ------------------------------------------------------------------ sitios permitidos
@@ -371,6 +391,8 @@ class Rastro {
       return { total, rows, nextOffset: offset + limit < total ? offset + limit : null };
     });
 
+    this.control.registerTools(tool, z, bridge);
+
     tool('wait_idle', 'Espera a que la pestaña no tenga peticiones de red pendientes (útil tras clics que cargan datos).', {
       tab_id: z.string(),
       idle_ms: z.number().int().min(100).max(10000).optional(),
@@ -383,7 +405,9 @@ class Rastro {
         await sleep(idle_ms);
         return { idle: !t.view?.webContents.isLoading(), note: 'Sin grabación: solo se esperó a que terminara la carga' };
       }
-      return this.recorder.waitIdle(t.id, idle_ms, timeout_ms);
+      const r = await this.recorder.waitIdle(t.id, idle_ms, timeout_ms, () => this.pausedFor(t.id).length > 0);
+      const paused = this.pausedFor(t.id);
+      return paused.length ? { ...r, state: 'paused', paused } : r;
     });
   }
 }

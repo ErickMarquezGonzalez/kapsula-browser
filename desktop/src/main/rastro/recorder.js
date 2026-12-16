@@ -92,6 +92,7 @@ class Recorder extends EventEmitter {
     // Espera las lecturas de cuerpos pendientes (máx. 10 s).
     const until = Date.now() + 10000;
     while (this.pending.size && Date.now() < until) await Promise.race([...this.pending, sleep(200)]);
+    if (this.beforeStop) await this.beforeStop().catch(() => {});
     for (const a of [...this.attached.values()]) this.detach(a.wc, false);
     // Peticiones que no terminaron: cuerpo perdido.
     for (const r of this.reqs.values()) {
@@ -214,8 +215,10 @@ class Recorder extends EventEmitter {
     send('Log.enable');
     // iframes de otros sitios (procesos aparte) y workers: se enganchan pausados hasta activar la red.
     await Promise.race([send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }), sleep(1500)]);
-    if (sessionId) await send('Runtime.runIfWaitingForDebugger');
     entry.sessions.add(sessionId);
+    // Inyecciones e intercepción (fase 3) antes de dejar correr un iframe pausado.
+    if (this.onSession) await Promise.race([this.onSession(entry, sessionId).catch(() => {}), sleep(1500)]);
+    if (sessionId) await send('Runtime.runIfWaitingForDebugger');
   }
 
   detach(wc, emit = true) {
@@ -243,6 +246,7 @@ class Recorder extends EventEmitter {
     const c = this.capture;
     if (!c) return;
     const tabId = entry.tab.id;
+    if (method.startsWith('Fetch.')) return this.onFetch?.(entry, sessionId, method, p);
     switch (method) {
       case 'Target.attachedToTarget': {
         const sid = p.sessionId;
@@ -516,9 +520,10 @@ class Recorder extends EventEmitter {
   }
 
   /** Espera a que una pestaña no tenga peticiones pendientes durante idleMs. */
-  async waitIdle(tabId, idleMs = 500, timeoutMs = 15000) {
+  async waitIdle(tabId, idleMs = 500, timeoutMs = 15000, stopIf = null) {
     const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
+      if (stopIf && stopIf()) return { idle: false, inflight: this.inflight.get(tabId) || 0 };
       const busy = this.inflight.get(tabId) || 0;
       const quiet = Date.now() - (this.lastActivity.get(tabId) || 0);
       if (!busy && quiet >= idleMs) return { idle: true, inflight: 0 };

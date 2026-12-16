@@ -15,7 +15,9 @@ const check = (name, ok, extra = '') => { results.push([name, !!ok]); log(ok ? '
 
 const BIG = JSON.stringify({ items: Array.from({ length: 3000 }, (_, i) => ({ i, txt: 'x'.repeat(80) })) }); // ~300 KB
 const BIN = crypto.randomBytes(64 * 1024);
-const PAGE = `<!doctype html><title>Rastro prueba</title><h1 id="h">Rastro</h1><script>
+const PAGE = `<!doctype html><title>Rastro prueba</title><h1 id="h">Rastro</h1>
+<button id="eco" onclick="fetch('/api/eco',{method:'POST',body:'original'}).then(r=>r.text()).then(t=>document.getElementById('h').textContent=t)">eco</button><script>
+console.log('iny:' + (window.__rastroIny || 'no'));
 document.cookie = 'visible=1; path=/';
 fetch('/api/json', { headers: { Authorization: 'Bearer secreto-123' } }).then(r => r.json()).then(j => document.title = 'json:' + j.items.length);
 const x = new XMLHttpRequest(); x.open('GET', '/bin'); x.responseType = 'arraybuffer'; x.send();
@@ -34,6 +36,7 @@ const server = http.createServer((req, res) => {
   if (u === '/api/pago') { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ recibido: JSON.parse(b).tarjeta, ok: true })); }); return; }
   if (u === '/r1') { res.writeHead(302, { Location: '/r2' }); return res.end(); }
   if (u === '/r2') { res.writeHead(302, { Location: '/final' }); return res.end(); }
+  if (u === '/api/eco') { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => res.end('eco:' + b)); return; }
   if (u === '/final') { res.setHeader('content-type', 'text/plain'); return res.end('final'); }
   if (u === '/tarde') { res.setHeader('content-type', 'text/plain'); return res.end('tarde'); }
   res.writeHead(404); res.end('no');
@@ -91,6 +94,48 @@ async function run(win) {
   await sleep(500);
   const idle = await tool('wait_idle', { tab_id: tabId, idle_ms: 2500, timeout_ms: 20000 });
   check('wait_idle', idle.ok && idle.idle, JSON.stringify(idle));
+  // --- fase 3: cookies
+  const ck = await tool('rastro_cookies_get', { tab_id: tabId });
+  const sec = ck.cookies && ck.cookies.find((c) => c.name === 'secreta');
+  check('cookies del motor: HttpOnly presente y oculta', sec && sec.httpOnly === true && /‹oculto/.test(sec.value), JSON.stringify(sec));
+  await tool('rastro_cookies_set', { tab_id: tabId, url: 'http://127.0.0.1:8098/', name: 'puesta', value: 'v1' });
+  const ck2 = await tool('rastro_cookies_get', { tab_id: tabId });
+  check('rastro_cookies_set', ck2.cookies.some((c) => c.name === 'puesta'));
+  const badCookie = await tool('rastro_cookies_set', { tab_id: tabId, url: 'https://banco.example/', name: 'x', value: 'y' });
+  check('cookies: sitio no permitido rechazado', badCookie.code === 'HOST_NOT_ALLOWED');
+  const saved = await tool('rastro_state_save', { tab_id: tabId, name: 'sesion-prueba' });
+  check('rastro_state_save', saved.ok && saved.cookies >= 3, JSON.stringify(saved));
+  await tool('rastro_cookies_clear', { tab_id: tabId, url: 'http://127.0.0.1:8098/' });
+  const ck3 = await tool('rastro_cookies_get', { tab_id: tabId });
+  check('rastro_cookies_clear (incluida HttpOnly)', ck3.total === 0, JSON.stringify(ck3.cookies));
+  const loaded = await tool('rastro_state_load', { tab_id: tabId, name: 'sesion-prueba' });
+  const ck4 = await tool('rastro_cookies_get', { tab_id: tabId });
+  check('rastro_state_load restaura cookies', loaded.ok && ck4.cookies.some((c) => c.name === 'secreta' && c.httpOnly), JSON.stringify(loaded));
+  // --- fase 3: inyección antes que los scripts de la página
+  const inj = await tool('rastro_inject_add', { source: "window.__rastroIny = document.head ? 'tarde' : 'antes-del-head';", name: 'prueba' });
+  check('rastro_inject_add', inj.ok, JSON.stringify(inj));
+  await tool('reload', { tab_id: tabId });
+  await tool('wait_idle', { tab_id: tabId, idle_ms: 2000, timeout_ms: 15000 });
+  const consIny = await tool('rastro_console', {});
+  check('inyección corre antes del <head>', consIny.rows.some((r) => r.text === 'iny:antes-del-head'), consIny.rows.filter((r) => r.text.startsWith('iny:')).map((r) => r.text).join(','));
+  // --- fase 3: pausa y cambio de cuerpo
+  const hk = await tool('rastro_hook_set', { pattern: '*://127.0.0.1:*/api/eco*', stage: 'request' });
+  check('rastro_hook_set', hk.ok, JSON.stringify(hk));
+  const clicked = await tool('click', { tab_id: tabId, selector: '#eco' });
+  await sleep(500);
+  const hl = await tool('rastro_hook_list');
+  check('petición en pausa visible (sin bloquear)', hl.paused.length === 1 && hl.paused[0].method === 'POST', JSON.stringify(hl.paused) + ' | ' + (clicked.text || '').slice(0, 120));
+  const resumed = await tool('rastro_hook_resume', { id: hl.paused[0].id, body: 'cambiado' });
+  check('rastro_hook_resume', resumed.ok, JSON.stringify(resumed));
+  await sleep(800);
+  const afterEco = await tool('read_page', { tab_id: tabId });
+  check('cuerpo cambiado llegó al servidor', /eco:cambiado/.test(afterEco.text || ''), (afterEco.text || '').slice(0, 120));
+  await tool('click', { tab_id: tabId, selector: '#eco' });
+  await sleep(500);
+  const hl2 = await tool('rastro_hook_list');
+  const dropped = await tool('rastro_hook_drop', { id: hl2.paused[0].id });
+  check('rastro_hook_drop', dropped.ok && dropped.dropped);
+  await tool('rastro_hook_remove', { id: hk.id });
   const nav = await tool('navigate', { tab_id: tabId, url: 'https://example.org/' });
   check('navigate a host no permitido rechazado', /no está en los sitios permitidos/.test(nav.text || ''));
   const stop = await tool('rastro_stop');
@@ -98,8 +143,10 @@ async function run(win) {
 
   const list = await tool('rastro_list', { limit: 100 });
   const find = (p) => list.rows.find((r) => r.url.endsWith(p));
+  const ecos = list.rows.filter((r) => r.url.endsWith('/api/eco'));
+  check('eco cambiado y eco descartado grabados', ecos.length === 2 && ecos.some((r) => r.status === 200) && ecos.some((r) => r.error), JSON.stringify(ecos));
   log('peticiones:', list.rows.map((r) => `${r.id}:${r.method} ${r.url.replace('http://127.0.0.1:8098', '')} ${r.status} ${r.bodyState}`).join(' | '));
-  check('documento grabado desde la 1.ª petición', find(':8098/') && find(':8098/').seq === 1);
+  check('documento grabado desde la 1.ª petición', list.rows[0] && list.rows[0].url.endsWith(':8098/') && list.rows[0].seq === 1);
 
   // Cookie HttpOnly presente y enmascarada
   const doc = await tool('rastro_get', { exchange_id: find(':8098/').id });
