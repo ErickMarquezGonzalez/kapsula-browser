@@ -259,8 +259,9 @@ class Rastro {
       type: z.string().optional().describe('Document, Script, XHR, Fetch, Image, WebSocket…'),
       tab_id: z.string().optional(),
       only_errors: z.boolean().optional(),
+      service_worker: z.enum(['made', 'served', 'any']).optional().describe('made: hechas por un service worker; served: de la página, contestadas por un service worker; any: ambas'),
       ...page,
-    }, async ({ capture_id, url, method, status, type, tab_id, only_errors, offset = 0, limit = 50 }) => {
+    }, async ({ capture_id, url, method, status, type, tab_id, only_errors, service_worker, offset = 0, limit = 50 }) => {
       const cid = this.captureId(capture_id);
       const where = ['captureId = ?'];
       const args = [cid];
@@ -285,9 +286,14 @@ class Rastro {
         args.push(tab_id);
       }
       if (only_errors) where.push('(error IS NOT NULL OR status >= 400)');
+      if (service_worker === 'any') where.push('sw IS NOT NULL');
+      else if (service_worker) {
+        where.push('sw = ?');
+        args.push(service_worker);
+      }
       const w = where.join(' AND ');
       const total = this.db.get(`SELECT COUNT(*) AS n FROM exchanges WHERE ${w}`, ...args).n;
-      const rows = this.db.all(`SELECT id, seq, pageId AS tab, method, url, resourceType AS type, status, respBytes AS bytes, bodyState, redirectToId, pinned, error FROM exchanges WHERE ${w} ORDER BY seq LIMIT ? OFFSET ?`, ...args, limit, offset)
+      const rows = this.db.all(`SELECT id, seq, pageId AS tab, method, url, resourceType AS type, status, respBytes AS bytes, bodyState, redirectToId, pinned, error, sw AS serviceWorker FROM exchanges WHERE ${w} ORDER BY seq LIMIT ? OFFSET ?`, ...args, limit, offset)
         .map((r) => ({ ...r, url: r.url.length > 300 ? r.url.slice(0, 300) + '…' : r.url }));
       return { captureId: cid, total, rows, nextOffset: offset + limit < total ? offset + limit : null };
     });
@@ -334,6 +340,7 @@ class Rastro {
         protocol: e.protocol,
         remoteIP: e.remoteIP,
         fromCache: !!e.fromCache,
+        serviceWorker: e.sw === 'made' ? 'hecha por un service worker' : e.sw === 'served' ? 'contestada por un service worker' : null,
         startedAt: e.ts ? new Date(e.ts * 1000).toISOString() : null,
         durationMs: e.endTs && e.ts ? Math.round((e.endTs - e.ts) * 1000) : null,
         redirectFromId: e.redirectFromId,

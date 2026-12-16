@@ -44,6 +44,7 @@ class Recorder extends EventEmitter {
     this.capture = null; // grabación activa
     this.attached = new Map(); // webContents.id -> { tab, wc, onMessage, onDetach, sessions:Set }
     this.reqs = new Map(); // `${wcId}:${session}:${requestId}` -> estado de la petición
+    this.swTargets = new Map(); // targetId del service worker -> { wcId, sessionId } (la pestaña que lo graba)
     this.extra = new Map(); // ExtraInfo que llegó antes que requestWillBeSent
     this.pending = new Set(); // lecturas de cuerpos en curso
     this.inflight = new Map(); // tabId -> nº de peticiones sin terminar
@@ -93,6 +94,7 @@ class Recorder extends EventEmitter {
     const until = Date.now() + 10000;
     while (this.pending.size && Date.now() < until) await Promise.race([...this.pending, sleep(200)]);
     if (this.beforeStop) await this.beforeStop().catch(() => {});
+    this.swTargets.clear(); // sin relevos: se desenganchan todas
     for (const a of [...this.attached.values()]) this.detach(a.wc, false);
     // Peticiones que no terminaron: cuerpo perdido.
     for (const r of this.reqs.values()) {
@@ -174,7 +176,7 @@ class Recorder extends EventEmitter {
       this.note(`No se pudo grabar la pestaña ${tab.id}: ${e.message}`);
       return false;
     }
-    const entry = { tab, wc, sessions: new Set() };
+    const entry = { tab, wc, sessions: new Set(), swSessions: new Set() };
     entry.onMessage = (_e, method, params, sessionId) => {
       try {
         this.onMessage(entry, method, params, sessionId || '');
@@ -185,13 +187,17 @@ class Recorder extends EventEmitter {
     entry.onDetach = (_e, reason) => {
       if (!this.attached.has(wc.id)) return;
       this.attached.delete(wc.id);
+      this.releaseServiceWorkers(wc.id);
       if (this.capture && reason !== 'target closed') {
         this.capture.disconnected = true;
         this.note(`Se perdió la conexión con la pestaña ${tab.id} (${reason}): la grabación queda incompleta`);
       }
       this.emit('status', this.status());
     };
-    entry.onDestroyed = () => this.attached.delete(wc.id);
+    entry.onDestroyed = () => {
+      this.attached.delete(wc.id);
+      this.releaseServiceWorkers(wc.id);
+    };
     dbg.on('message', entry.onMessage);
     dbg.on('detach', entry.onDetach);
     wc.once('destroyed', entry.onDestroyed);
@@ -225,6 +231,7 @@ class Recorder extends EventEmitter {
     const entry = this.attached.get(wc.id);
     if (!entry) return;
     this.attached.delete(wc.id);
+    this.releaseServiceWorkers(wc.id);
     entry.tab.rastro = false;
     try {
       wc.debugger.removeListener('message', entry.onMessage);
@@ -235,6 +242,44 @@ class Recorder extends EventEmitter {
       /* pestaña cerrada */
     }
     if (emit) this.emit('status', this.status());
+  }
+
+  /**
+   * Un service worker atiende a todas las pestañas de su sitio y llega por cada pestaña grabada:
+   * se graba por una sola (la primera) para no duplicar sus peticiones.
+   */
+  claimServiceWorker(entry, targetId, sessionId) {
+    const owner = this.swTargets.get(targetId);
+    if (owner && owner.wcId !== entry.wc.id && this.attached.has(owner.wcId)) {
+      // Queda de reserva: si la pestaña que lo graba se cierra, sigue grabándose por esta.
+      owner.spare.set(entry.wc.id, sessionId);
+      return false;
+    }
+    this.swTargets.set(targetId, { wcId: entry.wc.id, sessionId, spare: owner?.spare || new Map() });
+    entry.swSessions.add(sessionId);
+    return true;
+  }
+
+  releaseServiceWorkers(wcId, sessionId = null) {
+    for (const [tid, o] of this.swTargets) {
+      if (o.spare.get(wcId) === sessionId || sessionId == null) o.spare.delete(wcId);
+      if (o.wcId !== wcId || (sessionId != null && o.sessionId !== sessionId)) continue;
+      this.swTargets.delete(tid);
+      if (this.capture) this.handOverServiceWorker(tid, o);
+    }
+  }
+
+  /** La pestaña que grababa un service worker lo soltó: pasa a otra pestaña grabada que también lo ve. */
+  handOverServiceWorker(tid, o) {
+    for (const [spareWc, sid] of o.spare) {
+      const next = this.attached.get(spareWc);
+      o.spare.delete(spareWc);
+      if (!next) continue;
+      this.swTargets.set(tid, { wcId: spareWc, sessionId: sid, spare: o.spare });
+      next.swSessions.add(sid);
+      this.enableSession(next, sid);
+      return;
+    }
   }
 
   // ------------------------------------------------------------------ eventos CDP
@@ -252,8 +297,14 @@ class Recorder extends EventEmitter {
         const sid = p.sessionId;
         const type = p.targetInfo?.type;
         if (type === 'iframe' || type === 'worker' || type === 'shared_worker') this.enableSession(entry, sid);
+        else if (type === 'service_worker' && this.claimServiceWorker(entry, p.targetInfo.targetId, sid)) this.enableSession(entry, sid);
         else entry.wc.debugger.sendCommand('Runtime.runIfWaitingForDebugger', {}, sid).catch(() => {});
-        if (type === 'service_worker') this.note('Las peticiones hechas por service workers no se graban');
+        return;
+      }
+      case 'Target.detachedFromTarget': {
+        entry.swSessions.delete(p.sessionId);
+        entry.sessions.delete(p.sessionId);
+        this.releaseServiceWorkers(entry.wc.id, p.sessionId);
         return;
       }
       case 'Network.requestWillBeSent':
@@ -344,11 +395,11 @@ class Recorder extends EventEmitter {
     }
   }
 
-  insertExchange({ tabId, method, url, resourceType, initiator, ts, headers, redirectFromId = null }) {
+  insertExchange({ tabId, method, url, resourceType, initiator, ts, headers, redirectFromId = null, sw = null }) {
     const c = this.capture;
     const seq = ++c.seq;
-    const info = this.db.run(`INSERT INTO exchanges (captureId, pageId, seq, ts, method, url, resourceType, initiatorJson, reqHeadersJson, redirectFromId, bodyState)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`, c.id, tabId, seq, ts, method, url, resourceType || 'Other', initiator ? JSON.stringify(initiator) : null, JSON.stringify(headers || []), redirectFromId);
+    const info = this.db.run(`INSERT INTO exchanges (captureId, pageId, seq, ts, method, url, resourceType, initiatorJson, reqHeadersJson, redirectFromId, bodyState, sw)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`, c.id, tabId, seq, ts, method, url, resourceType || 'Other', initiator ? JSON.stringify(initiator) : null, JSON.stringify(headers || []), redirectFromId, sw);
     const id = Number(info.lastInsertRowid);
     if (seq % 200 === 0) this.db.enforceRetention(c.id, this.limits().maxExchanges, this.limits().maxBytes);
     return id;
@@ -405,6 +456,7 @@ class Recorder extends EventEmitter {
     this.extra.delete(k + ':req');
     const exId = this.insertExchange({
       tabId,
+      sw: entry.swSessions.has(sessionId) ? 'made' : null,
       method: req.method,
       url: req.url + (req.urlFragment || ''),
       resourceType: p.type,
@@ -443,9 +495,11 @@ class Recorder extends EventEmitter {
     r.responded = true;
     r.status = res.status;
     r.mimeType = res.mimeType || '';
-    const fromCache = res.fromDiskCache || res.fromPrefetchCache || res.fromServiceWorker || res.fromEarlyHints ? 1 : 0;
+    const fromCache = res.fromDiskCache || res.fromPrefetchCache || res.fromEarlyHints ? 1 : 0;
     this.db.run('UPDATE exchanges SET status = ?, protocol = ?, remoteIP = ?, fromCache = ?, mimeType = ? WHERE id = ?',
       res.status, res.protocol || null, res.remoteIPAddress ? `${res.remoteIPAddress}:${res.remotePort || ''}` : null, fromCache, r.mimeType, r.exId);
+    // La página pidió esto y lo contestó un service worker (la petición real a la red, si la hubo, es otra fila con sw = 'made').
+    if (res.fromServiceWorker) this.db.run("UPDATE exchanges SET sw = 'served' WHERE id = ?", r.exId);
     if (extra) this.setRespHeaders(r, extra.headers, extra.status ?? res.status);
     else this.setRespHeaders(r, res.headersText ? parseHeadersText(res.headersText) : headerList(res.headers), res.status);
   }

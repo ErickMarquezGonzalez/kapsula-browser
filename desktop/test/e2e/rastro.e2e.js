@@ -28,8 +28,22 @@ setTimeout(() => fetch('/tarde'), 1500);
 console.warn('aviso de prueba');
 </script>`;
 
+// Service worker con alcance /sw/: precarga al instalarse y contesta /sw/api pidiendo otra cosa a la red.
+const SW = `self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(fetch('/precarga.txt')); });
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (e) => { if (new URL(e.request.url).pathname === '/sw/api') e.respondWith(fetch('/api/sw-red').then((r) => r.text()).then((t) => new Response('sw:' + t))); });`;
+const SW_PAGE = `<!doctype html><title>SW</title><h1 id="h">esperando</h1><button id="otra" onclick="go()">otra</button><script>
+function go() { fetch('/sw/api').then((r) => r.text()).then((t) => (document.getElementById('h').textContent = t)); }
+navigator.serviceWorker.register('/sw/sw.js', { scope: '/sw/' });
+if (navigator.serviceWorker.controller) go(); else navigator.serviceWorker.addEventListener('controllerchange', go);
+</script>`;
+
 const server = http.createServer((req, res) => {
   const u = req.url;
+  if (u === '/sw/sw.js') { res.setHeader('content-type', 'text/javascript'); return res.end(SW); }
+  if (u.startsWith('/sw/pagina')) { res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(SW_PAGE); }
+  if (u === '/precarga.txt') { res.setHeader('content-type', 'text/plain'); return res.end('precargado'); }
+  if (u === '/api/sw-red') { res.setHeader('content-type', 'text/plain'); return res.end('red'); }
   if (u === '/') { res.setHeader('Set-Cookie', ['normal=n1; Path=/', 'secreta=s3cr3t; Path=/; HttpOnly']); res.setHeader('content-type', 'text/html; charset=utf-8'); return res.end(PAGE); }
   if (u === '/api/json') { res.setHeader('content-type', 'application/json'); return res.end(BIG); }
   if (u === '/bin') { res.setHeader('content-type', 'application/octet-stream'); return res.end(BIN); }
@@ -138,6 +152,18 @@ async function run(win) {
   await tool('rastro_hook_remove', { id: hk.id });
   const nav = await tool('navigate', { tab_id: tabId, url: 'https://example.org/' });
   check('navigate a host no permitido rechazado', /no está en los sitios permitidos/.test(nav.text || ''));
+  // --- service workers: lo que hacen se graba una sola vez aunque haya varias pestañas, con relevo al cerrar
+  await tool('navigate', { tab_id: tabId, url: 'http://127.0.0.1:8098/sw/pagina' });
+  await tool('wait_for', { tab_id: tabId, text: 'sw:red', timeout_ms: 15000 });
+  const swPage = await tool('read_page', { tab_id: tabId });
+  check('página contestada por el service worker', /sw:red/.test(swPage.text || ''), (swPage.text || '').slice(0, 80));
+  const opened2 = await tool('open_tab', { url: 'http://127.0.0.1:8098/sw/pagina?2' });
+  const tab2 = (opened2.text.match(/Pestaña ([\w-]+)/) || [])[1];
+  await tool('wait_for', { tab_id: tab2, text: 'sw:red', timeout_ms: 15000 });
+  await tool('close_tab', { tab_id: tabId });
+  await sleep(500);
+  await tool('click', { tab_id: tab2, selector: '#otra' });
+  await tool('wait_idle', { tab_id: tab2, idle_ms: 1500, timeout_ms: 10000 });
   const stop = await tool('rastro_stop');
   check('rastro_stop complete', stop.ok && stop.complete === true, JSON.stringify({ complete: stop.complete, ex: stop.exchanges, missing: stop.bodiesMissing, dropped: stop.dropped, notes: stop.notes }));
 
@@ -194,6 +220,19 @@ async function run(win) {
   const frames = wsRow ? await tool('rastro_ws_frames', { exchange_id: wsRow.id }) : { total: 0 };
   check('WebSocket: 2 tramas', frames.total === 2, JSON.stringify(frames.rows));
   check('petición tardía grabada', !!find('/tarde'));
+
+  // Service workers
+  const swList = await tool('rastro_list', { service_worker: 'any', limit: 100 });
+  const swRows = (p) => swList.rows.filter((r) => r.url.endsWith(p));
+  log('service worker:', swList.rows.map((r) => `${r.id}:${r.url.replace('http://127.0.0.1:8098', '')} ${r.serviceWorker} t=${r.tab}`).join(' | '));
+  check('SW: precarga al instalarse grabada (hecha por el SW)', swRows('/precarga.txt').length === 1 && swRows('/precarga.txt')[0].serviceWorker === 'made');
+  const red = swRows('/api/sw-red');
+  check('SW: sus peticiones a la red, una vez por uso (3) aunque haya dos pestañas', red.length === 3 && red.every((r) => r.serviceWorker === 'made' && r.status === 200), String(red.length));
+  check('SW: sigue grabándose por la otra pestaña al cerrar la primera', red.some((r) => r.tab === tab2));
+  const served = swRows('/sw/api');
+  check('SW: peticiones de la página marcadas como contestadas por el SW', served.length === 3 && served.every((r) => r.serviceWorker === 'served'), String(served.length));
+  const redBody = await tool('rastro_get', { exchange_id: red[0].id });
+  check('SW: cuerpo de su petición guardado', redBody.body && redBody.body.data === 'red' && /hecha por un service worker/.test(redBody.serviceWorker || ''));
   const cons = await tool('rastro_console', {});
   check('consola grabada', cons.rows.some((r) => r.text.includes('aviso de prueba')) && cons.rows.some((r) => r.text.includes('ws: eco:hola')));
 
@@ -207,6 +246,7 @@ async function run(win) {
   check('HAR dentro de la carpeta de datos', har.path.includes('rastro') && har.path.includes('exportaciones'));
   const rep = await tool('rastro_report', {});
   check('informe en español', rep.ok && rep.markdown.includes('## Resumen') && rep.markdown.includes('Redirecciones'));
+  check('informe y HAR con service workers', /hechas por un service worker: 5/.test(rep.markdown) && h.log.entries.some((e) => e._serviceWorker === 'hecha-por') && h.log.entries.some((e) => e._serviceWorker === 'respondida-por'));
 
   // Control total: secretos visibles
   await call('rastroFullControl', true);

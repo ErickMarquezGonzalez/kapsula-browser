@@ -93,6 +93,7 @@ function buildHar(db, captureId, { includeSecrets = false, version = '1.0.0' } =
       _initiator: r.initiatorJson ? JSON.parse(r.initiatorJson) : null,
       _rastroId: r.id,
     };
+    if (r.sw) entry._serviceWorker = r.sw === 'made' ? 'hecha-por' : 'respondida-por';
     if (r.remoteIP) entry.serverIPAddress = r.remoteIP.replace(/:\d*$/, '');
     if (r.redirectFromId) entry._redirectFromId = r.redirectFromId;
     if (r.redirectToId) entry._redirectToId = r.redirectToId;

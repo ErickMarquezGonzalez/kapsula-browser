@@ -92,7 +92,10 @@ El panel Rastro tiene **Borrar todo**. Sin servicios externos ni telemetría.
 - Las pestañas abiertas con `open_tab` durante la grabación se graban desde la primera petición. Las que se
   abren de otra forma (ventanas emergentes, pestañas que abre el usuario) se enganchan en cuanto existen y
   pueden perder su primera petición.
-- No se graban las peticiones de service workers.
+- Service workers: se graban las peticiones que hacen (`serviceWorker: "made"`) y se marcan las de la página que
+  contestaron ellos (`"served"`); `rastro_list` filtra con `service_worker`. Un service worker se graba por una sola
+  pestaña aunque haya varias de su sitio, y si esa se cierra sigue por otra. Lo que contesta desde su propia caché
+  (Cache Storage) sin ir a la red no genera una petición aparte.
 - Los encabezados conservan el orden y las mayúsculas que entrega Chromium. En HTTP/2 y HTTP/3 van en minúsculas.
 - Algunas respuestas no traen cuerpo desde el motor (p. ej. de caché precargada). Quedan como
   `bodyState: missing` con el motivo, y la grabación no cuenta como completa.
