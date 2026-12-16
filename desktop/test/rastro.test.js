@@ -53,3 +53,17 @@ test('RastroDb: cuerpos por SHA, retención y fijados', () => {
   assert.equal(db.captures().length, 0);
   db.close();
 });
+
+test('RastroDb: una base de Kapsula 1.1.0 gana la columna sw al abrirse', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rastro-mig-'));
+  const { DatabaseSync } = require('node:sqlite');
+  const old = new DatabaseSync(path.join(dir, 'rastro.db'));
+  old.exec('CREATE TABLE exchanges (id INTEGER PRIMARY KEY AUTOINCREMENT, captureId TEXT, seq INTEGER, url TEXT)');
+  old.exec("INSERT INTO exchanges (captureId, url) VALUES ('c', 'https://a.test/')");
+  old.close();
+  const db = new RastroDb(dir);
+  const row = db.get('SELECT url, sw FROM exchanges');
+  assert.equal(row.url, 'https://a.test/');
+  assert.equal(row.sw, null);
+  db.close();
+});

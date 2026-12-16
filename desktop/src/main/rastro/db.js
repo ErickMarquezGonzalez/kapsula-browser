@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS exchanges (
   resourceType TEXT, status INTEGER, protocol TEXT, remoteIP TEXT, initiatorJson TEXT, reqHeadersJson TEXT,
   reqBodySha TEXT, reqBytes INTEGER DEFAULT 0, respHeadersJson TEXT, respBodySha TEXT, respBytes INTEGER DEFAULT 0,
   redirectFromId INTEGER, redirectToId INTEGER, fromCache INTEGER DEFAULT 0, bodyState TEXT, bodyReason TEXT,
-  redacted INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0, error TEXT, mimeType TEXT, endTs REAL
+  redacted INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0, error TEXT, mimeType TEXT, endTs REAL, sw TEXT
 );
 CREATE INDEX IF NOT EXISTS ex_capture ON exchanges(captureId, seq);
 CREATE TABLE IF NOT EXISTS bodies (sha TEXT PRIMARY KEY, bytes INTEGER, encoding TEXT, contentType TEXT, path TEXT);
@@ -49,6 +49,9 @@ class RastroDb {
     this.db = new DatabaseSync(path.join(this.dir, 'rastro.db'));
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = OFF;');
     this.db.exec(SCHEMA);
+    // Bases creadas por Kapsula 1.1.0, antes de grabar service workers.
+    const cols = this.db.prepare('PRAGMA table_info(exchanges)').all().map((c) => c.name);
+    if (!cols.includes('sw')) this.db.exec('ALTER TABLE exchanges ADD COLUMN sw TEXT');
     this.stmts = new Map();
   }
 

@@ -81,10 +81,18 @@ function buildReport(db, captureId, summary) {
   L.push(`- Tramas WebSocket: ${ws}`);
   L.push(`- Consola: ${cons.map((c) => `${c.level} ${c.n}`).join(', ') || 'sin mensajes'}`, '');
 
+  const swMade = rows.filter((r) => r.sw === 'made').length;
+  const swServed = rows.filter((r) => r.sw === 'served').length;
+  L.push('## Service workers', '');
+  if (swMade || swServed) {
+    L.push(`- Peticiones hechas por un service worker: ${swMade}`);
+    L.push(`- Peticiones de la página contestadas por un service worker: ${swServed}`, '');
+  } else L.push('Ninguno intervino.', '');
+
   L.push('## Lo que no se pudo capturar', '');
   const notes = [...(summary?.notes || [])];
   if (missing.length) notes.push(`${missing.length} respuestas sin cuerpo: ${[...new Set(missing.map((m) => m.bodyReason))].slice(0, 3).join('; ')}`);
-  notes.push('Peticiones de service workers y de extensiones del sistema no se graban.');
+  notes.push('Lo que un service worker contesta desde su caché (Cache Storage) sin ir a la red no genera una petición propia: solo se ve la fila «respondida por el service worker».');
   notes.push('Los encabezados conservan el orden y las mayúsculas que entrega Chromium; en HTTP/2 y HTTP/3 van en minúsculas.');
   for (const n of notes) L.push('- ' + n);
   L.push('', '---', '_Kapsula · Rastro_');

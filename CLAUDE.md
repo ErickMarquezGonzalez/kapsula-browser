@@ -148,4 +148,9 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Tarjetas se redactan al guardar (el SHA es del contenido guardado); secretos se ocultan al mostrar/exportar.
 - Intercepción con `Fetch` de CDP solo con reglas activas y en sitios permitidos; pausadas no bloquean (state: paused),
   continúan solas a los 300 s; al detener, todo lo pausado continúa.
-- Prueba e2e real por MCP HTTP: `npm run test:e2e` (43 comprobaciones; en Linux con xvfb).
+- Service workers (1.1.1, a pedido del usuario): llegan por el auto-attach de la pestaña (`service_worker`) y se graban
+  como un iframe. Uno solo lo graba la primera pestaña que lo ve; las demás quedan de reserva y toman el relevo cuando
+  esa lo suelta (`Target.detachedFromTarget` llega antes que el cierre de la pestaña). Columna `exchanges.sw`:
+  `made` (la hizo el SW) / `served` (la página la pidió y el SW la contestó; ya no cuenta como `fromCache`).
+  Migración: `ALTER TABLE` si falta la columna. El script del propio SW (`sw.js`) aparece como `made`.
+- Prueba e2e real por MCP HTTP: `npm run test:e2e` (50 comprobaciones; en Linux con xvfb).
