@@ -39,6 +39,7 @@ const DEFAULT_SETTINGS = {
   currentSpace: 'principal',
   verticalTabs: false,
   sideTabsWidth: 240,
+  responderRules: [],
   rastroEnabled: false,
   rastroHosts: ['localhost', '127.0.0.1'],
   rastroAnyHost: false,

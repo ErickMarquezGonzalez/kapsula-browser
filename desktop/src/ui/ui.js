@@ -374,6 +374,8 @@ function paletteCommands() {
     cmd('Abrir', 'Reglas por dominio', () => openPanel('rules'), { icon: 'rules' }),
     cmd('Abrir', 'Scripts de usuario', () => openPanel('scripts'), { icon: 'script' }),
     cmd('Abrir', 'Guiones (acciones grabadas)', () => openPanel('macros'), { icon: 'script' }),
+    cmd('Abrir', 'Interceptar: respuestas falsas y pausas', () => openPanel('interceptor'), { icon: 'pause' }),
+    cmd('Abrir', 'Reenviar una petición (repetidor)', () => openPanel('repeater'), { icon: 'reload' }),
     cmd('Abrir', 'Agentes de IA (MCP)', () => openPanel('agent'), { icon: 'terminal' }),
     cmd('Abrir', 'Listas de filtros', () => openPanel('filters'), { icon: 'shield' }),
     cmd('Abrir', 'Ajustes', () => openPanel('settings'), { icon: 'settings', key: 'Ctrl+,' }),
@@ -912,6 +914,7 @@ function mainMenu() {
     { label: 'Guiones', icon: 'script', onClick: () => openPanel('macros') },
     { label: 'Emulación…', icon: 'fullscreen', onClick: () => emulationDialog(), disabled: !t?.url },
     { label: 'Medir rendimiento', icon: 'reload', onClick: () => openPanel('perf', 'run'), disabled: !hasPage },
+    { label: 'Interceptar (respuestas falsas, pausas)', icon: 'pause', onClick: () => openPanel('interceptor') },
     { label: 'Herramientas de desarrollador', icon: 'code', key: 'F12', onClick: () => call('devtools', t.id), disabled: !t?.url },
     'sep',
     { label: 'Ajustes', icon: 'settings', key: 'Ctrl+,', onClick: () => openPanel('settings') },
@@ -991,7 +994,7 @@ function panelShell(title, actions, ...body) {
 async function renderPanel() {
   const page = $('#page');
   const name = S.panel;
-  const renderers = { perf: panelPerf, macros: panelMacros, containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent, 'agent-history': panelAgentHistory, rastro: panelRastro };
+  const renderers = { 'rastro-capture': panelRastroCapture, 'rastro-exchange': panelRastroExchange, 'rastro-compare': panelRastroCompare, repeater: panelRepeater, interceptor: panelInterceptor, perf: panelPerf, macros: panelMacros, containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent, 'agent-history': panelAgentHistory, rastro: panelRastro };
   const fn = renderers[name];
   if (!fn) return closePanel();
   const scroll = page.scrollTop;
@@ -1641,6 +1644,8 @@ async function panelRastro() {
     refreshPanel();
   } }, '● Grabar'));
   head.push(h('button', { class: 'btn', onclick: () => call('rastroOpenFolder') }, ic('folder'), 'Carpeta'));
+  head.push(h('button', { class: 'btn', disabled: caps.length < 2, title: 'Qué cambió entre dos grabaciones', onclick: () => compareDialog(caps) }, ic('swap'), 'Comparar'));
+  head.push(h('button', { class: 'btn', title: 'Respuestas falsas permanentes y pausas manuales', onclick: () => openPanel('interceptor') }, ic('pause'), 'Interceptar'));
   head.push(h('button', { class: 'btn danger', disabled: !caps.length, onclick: async () => {
     if (await confirmDialog('Borrar todas las grabaciones', 'Se borrarán todas las grabaciones de Rastro, sus cuerpos y las exportaciones (HAR e informes). No se puede deshacer.', 'Borrar todo', true)) {
       await call('rastroWipe');
@@ -1657,6 +1662,7 @@ async function panelRastro() {
     h('span', { class: 'tag' + (c.state === 'stopped' && !c.dropped ? '' : ' err') }, c.recording ? 'grabando' : c.state === 'stopped' ? (c.dropped ? 'incompleta' : 'completa') : 'incompleta'),
     h('div', { class: 'main' }, h('div', { class: 't' }, c.name), h('div', { class: 's' }, `${new Date(c.startedAt).toLocaleString('es')} · ${c.exchanges} peticiones · ${fmt(c.bytes)}${c.dropped ? ` · ${c.dropped} descartadas por retención` : ''} · ${c.id}`)),
     h('div', { class: 'acts show' },
+      h('button', { class: 'btn primary', title: 'Ver las peticiones, buscar en los cuerpos, reenviar…', onclick: () => openPanel('rastro-capture', { id: c.id }) }, 'Abrir'),
       h('button', { class: 'btn', title: 'Exportar HAR 1.2', onclick: async () => {
         const r = await call('rastroExportHar', c.id);
         toast(`HAR exportado: ${r.entries} peticiones`);
@@ -1675,6 +1681,262 @@ async function panelRastro() {
     h('div', { class: 'list' }, rows.length ? rows : h('div', { class: 'empty' }, 'Sin grabaciones. El agente las crea con rastro_start, o pulsa ● Grabar.')));
 }
 
+function compareDialog(caps) {
+  const opt = (c, i) => h('option', { value: c.id, selected: undefined }, `${c.name} · ${new Date(c.startedAt).toLocaleString('es')} · ${c.exchanges}`);
+  const a = h('select', {}, ...caps.map(opt));
+  const b = h('select', {}, ...caps.map(opt));
+  if (caps[1]) a.value = caps[1].id;
+  b.value = caps[0].id;
+  dialog({ title: 'Comparar grabaciones', width: 620, body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'antes'), a), h('label', { class: 'field' }, h('span', {}, 'después'), b)),
+    actions: [{ label: 'Cancelar' }, { label: 'Comparar', cls: 'primary', onClick: () => openPanel('rastro-compare', { a: a.value, b: b.value }) }] });
+}
+
+const statusTag = (r) => h('span', { class: 'tag' + (r.error || r.status >= 400 ? ' err' : '') }, r.error ? 'error' : String(r.status ?? '…'));
+const shortUrl = (u) => (u.length > 140 ? u.slice(0, 140) + '…' : u);
+
+async function panelRastroCapture(arg) {
+  const st = (S.rcap ||= { text: '', type: '', errors: false, q: '', search: null });
+  if (st.id !== arg.id) Object.assign(st, { id: arg.id, text: '', type: '', errors: false, q: '', search: null });
+  const data = await call('rastroExchanges', arg.id, { text: st.text, type: st.type, errors: st.errors }, 0);
+  const filter = h('input', { type: 'text', value: st.text, placeholder: 'filtrar por URL', style: { flex: '1' } });
+  let ft;
+  filter.addEventListener('input', () => {
+    clearTimeout(ft);
+    ft = setTimeout(() => {
+      st.text = filter.value;
+      refreshPanel();
+    }, 250);
+  });
+  const types = ['', 'Document', 'XHR', 'Fetch', 'Script', 'Stylesheet', 'Image', 'Font', 'Media', 'WebSocket', 'Other'];
+  const type = h('select', { onchange: () => {
+    st.type = type.value;
+    refreshPanel();
+  } }, ...types.map((t) => h('option', { value: t, selected: t === st.type }, t || 'todos los tipos')));
+  const errors = h('label', { class: 'row small' }, h('input', { type: 'checkbox', checked: st.errors, onchange: (e) => {
+    st.errors = e.target.checked;
+    refreshPanel();
+  } }), 'solo errores');
+  const q = h('input', { type: 'text', value: st.q, placeholder: 'buscar en cuerpos y encabezados (texto o /regex/)', style: { flex: '1' } });
+  const doSearch = async () => {
+    st.q = q.value.trim();
+    st.search = st.q ? await call('rastroSearch', arg.id, st.q) : null;
+    refreshPanel();
+  };
+  q.addEventListener('keydown', (e) => e.key === 'Enter' && doSearch());
+  const rowOf = (r) => h('tr', { class: 'clickable', onclick: () => openPanel('rastro-exchange', { id: r.id, back: arg }) },
+    h('td', {}, statusTag(r)), h('td', {}, r.method), h('td', {}, r.type || ''), h('td', {}, r.bytes ? fmtBytes(r.bytes) : ''), h('td', { title: r.url }, shortUrl(r.url)));
+  const body = [
+    h('div', { class: 'row', style: { marginBottom: '8px' } }, q, h('button', { class: 'btn', onclick: doSearch }, ic('search'), 'Buscar')),
+  ];
+  if (st.search) {
+    body.push(st.search.error ? h('p', { style: { color: 'var(--red)' } }, st.search.error) : h('div', {},
+      h('div', { class: 'section-label' }, `${st.search.matches.length} coincidencias${st.search.truncated ? ' (recortado)' : ''} · ${fmtBytes(st.search.scannedBytes)} revisados`),
+      h('table', { class: 'perf-table' }, ...st.search.matches.map((m) => h('tr', { class: 'clickable', onclick: () => openPanel('rastro-exchange', { id: m.id, back: arg }) },
+        h('td', {}, statusTag(m)), h('td', {}, m.in), h('td', { title: m.url }, h('div', {}, shortUrl(m.url)), h('div', { class: 'dim' }, m.snippet)))))));
+  }
+  body.push(h('div', { class: 'row', style: { margin: '14px 0 8px' } }, filter, type, errors),
+    h('div', { class: 'dim small' }, `${data.total} peticiones${data.total > data.rows.length ? ` (se muestran ${data.rows.length})` : ''}`),
+    h('table', { class: 'perf-table' }, ...data.rows.map(rowOf)));
+  return panelShell(`Rastro · ${data.capture?.name || arg.id}`, [h('button', { class: 'btn', onclick: () => openPanel('rastro') }, ic('back'), 'Grabaciones')], ...body);
+}
+
+function headersBlock(title, list) {
+  return h('div', {}, h('div', { class: 'section-label' }, title),
+    h('table', { class: 'perf-table' }, ...list.map((x) => h('tr', {}, h('td', { style: { color: 'var(--cyan)', width: '1%' } }, x.name), h('td', { style: { whiteSpace: 'normal', wordBreak: 'break-all' } }, x.value)))));
+}
+
+function bodyBlock(title, b) {
+  if (!b) return null;
+  let text = b.text;
+  if (text && /json/.test(b.contentType || '')) {
+    try {
+      text = JSON.stringify(JSON.parse(text), null, 2);
+    } catch { /* no era JSON completo */ }
+  }
+  return h('div', {}, h('div', { class: 'section-label' }, `${title} · ${b.contentType || ''} · ${fmtBytes(b.bytes)}${b.truncated ? ' (se muestran 256 KB)' : ''}`),
+    text != null ? h('pre', { class: 'code-view' }, text.slice(0, 200000)) : h('p', { class: 'dim' }, 'Contenido binario (exporta el HAR para verlo).'));
+}
+
+async function panelRastroExchange(arg) {
+  const e = await call('rastroExchange', arg.id);
+  const copy = async (fmt, label) => {
+    navigator.clipboard.writeText(await call('rastroAsCode', e.id, fmt));
+    toast(`Copiado como ${label} (incluye tus cookies y tokens: no lo compartas)`);
+  };
+  const ms = e.endTs && e.ts ? Math.round((e.endTs - e.ts) * 1000) : null;
+  return panelShell(`${e.method} ${statusLabel(e)}`, [
+    arg.back ? h('button', { class: 'btn', onclick: () => openPanel('rastro-capture', arg.back) }, ic('back'), 'Volver') : null,
+    h('button', { class: 'btn', onclick: (ev) => menu(ev.currentTarget, [
+      { label: 'cURL (bash)', icon: 'terminal', onClick: () => copy('curl', 'cURL') },
+      { label: 'PowerShell', icon: 'terminal', onClick: () => copy('powershell', 'PowerShell') },
+      { label: 'fetch (JavaScript)', icon: 'code', onClick: () => copy('fetch', 'fetch') },
+      { label: 'Python (requests)', icon: 'code', onClick: () => copy('python', 'Python') },
+    ]) }, ic('copy'), 'Copiar como…'),
+    h('button', { class: 'btn', onclick: () => {
+      const r = e.respBody;
+      responderDialog({ pattern: e.url.split('#')[0], method: e.method, status: e.status || 200, contentType: (e.respHeaders.find((x) => x.name.toLowerCase() === 'content-type') || {}).value || 'text/plain', body: r?.text || '' });
+    } }, ic('pause'), 'Responder siempre así…'),
+    h('button', { class: 'btn primary', onclick: () => openPanel('repeater', { req: e.request, from: e.id }) }, ic('reload'), 'Reenviar…'),
+  ],
+  h('div', { class: 'mono small', style: { wordBreak: 'break-all', margin: '4px 0 10px' } }, e.url),
+  h('div', { class: 'dim small' }, [e.resourceType, e.protocol, e.remoteIP, ms != null ? ms + ' ms' : null, e.fromCache ? 'de caché' : null, e.sw ? (e.sw === 'made' ? 'hecha por service worker' : 'contestada por service worker') : null, e.error].filter(Boolean).join(' · ')),
+  headersBlock('encabezados de la petición', e.reqHeaders),
+  bodyBlock('cuerpo de la petición', e.reqBody),
+  headersBlock('encabezados de la respuesta', e.respHeaders),
+  bodyBlock('cuerpo de la respuesta', e.respBody));
+}
+const statusLabel = (e) => (e.error ? 'error' : String(e.status ?? ''));
+
+const headersToText = (list) => (list || []).map((x) => `${x.name}: ${x.value}`).join('\n');
+const textToHeaders = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+  const i = l.indexOf(':', l.startsWith(':') ? 1 : 0);
+  return i > 0 ? { name: l.slice(0, i).trim(), value: l.slice(i + 1).trim() } : null;
+}).filter(Boolean);
+
+async function panelRepeater(arg) {
+  const st = (S.rep ||= {});
+  if (arg?.req && st.from !== (arg.from ?? 'x')) Object.assign(st, { from: arg.from ?? 'x', req: { ...arg.req }, res: null, container: sel()?.private ? '' : sel()?.containerId || '' });
+  st.req ||= { method: 'GET', url: 'https://', headers: [], body: '' };
+  const method = h('select', {}, ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => h('option', { selected: m === st.req.method }, m)));
+  const url = h('input', { type: 'text', value: st.req.url, style: { flex: '1' }, spellcheck: 'false' });
+  const headers = h('textarea', { rows: 8, spellcheck: 'false', class: 'code-input' }, headersToText(st.req.headers));
+  const body = h('textarea', { rows: 6, spellcheck: 'false', class: 'code-input', placeholder: 'cuerpo (opcional)' }, st.req.binary ? '' : st.req.body || '');
+  const cont = h('select', {}, h('option', { value: '' }, 'Sin contenedor'), ...S.data.containers.map((c) => h('option', { value: c.id, selected: c.id === st.container }, c.name)));
+  const collect = () => {
+    st.req = { method: method.value, url: url.value.trim(), headers: textToHeaders(headers.value), body: body.value, binary: false };
+    st.container = cont.value;
+  };
+  const sendIt = async () => {
+    collect();
+    st.res = { sending: true };
+    refreshPanel();
+    st.res = await call('rastroReplay', st.req, st.container || null);
+    refreshPanel();
+  };
+  const r = st.res;
+  let out = null;
+  if (r?.sending) out = h('div', { class: 'empty' }, 'Enviando…');
+  else if (r?.error) out = h('p', { style: { color: 'var(--red)' } }, r.error);
+  else if (r) {
+    let text = r.body;
+    if (r.encoding === 'utf8' && /json/.test(r.contentType)) {
+      try {
+        text = JSON.stringify(JSON.parse(r.body), null, 2);
+      } catch { /* recortado */ }
+    }
+    out = h('div', {}, h('div', { class: 'row' }, statusTag(r), h('span', { class: 'mono small' }, `${r.statusText || ''} · ${r.ms} ms · ${fmtBytes(r.bytes)}${r.truncated ? ' (recortado)' : ''}`)),
+      headersBlock('encabezados de la respuesta', r.headers),
+      h('div', { class: 'section-label' }, 'cuerpo'), r.encoding === 'utf8' ? h('pre', { class: 'code-view' }, text) : h('p', { class: 'dim' }, 'Contenido binario'));
+  }
+  return panelShell('Reenviar petición', [h('button', { class: 'btn primary', onclick: sendIt }, ic('play'), 'Enviar')],
+    h('p', { class: 'dim small' }, 'Se envía con las cookies del contenedor elegido, sin abrir la página. Las redirecciones no se siguen: verás la respuesta tal cual.'),
+    h('div', { class: 'row' }, method, url), h('label', { class: 'field' }, h('span', {}, 'contenedor (cookies)'), cont),
+    h('label', { class: 'field' }, h('span', {}, 'encabezados (uno por línea: Nombre: valor)'), headers),
+    h('label', { class: 'field' }, h('span', {}, 'cuerpo'), body),
+    out ? h('div', { class: 'section-label', style: { marginTop: '18px' } }, 'respuesta') : null, out);
+}
+
+async function panelRastroCompare(arg) {
+  const r = await call('rastroCompare', arg.a, arg.b);
+  const list = (title, items, fn) => items.length ? h('div', {}, h('div', { class: 'section-label' }, `${title} (${items.length})`), h('table', { class: 'perf-table' }, ...items.slice(0, 300).map(fn))) : null;
+  return panelShell('Comparar grabaciones', [h('button', { class: 'btn', onclick: () => openPanel('rastro') }, ic('back'), 'Grabaciones'),
+    h('button', { class: 'btn', onclick: () => {
+      navigator.clipboard.writeText(r.text);
+      toast('Comparación copiada');
+    } }, ic('copy'), 'Copiar')],
+  h('p', {}, `${r.totals.a} → ${r.totals.b} peticiones · ${r.same} iguales · ${r.changed.length} cambiaron · ${r.onlyA.length} desaparecieron · ${r.onlyB.length} nuevas`),
+  h('p', { class: 'dim small' }, 'Se agrupan por método + ruta + nombres de parámetros (los valores suelen cambiar en cada visita).'),
+  list('cambiaron', r.changed, (c) => h('tr', { class: 'clickable', onclick: () => openPanel('rastro-exchange', { id: c.b }) }, h('td', { style: { color: 'var(--amber)' } }, c.diffs.join(' · ')), h('td', { title: c.key }, shortUrl(c.key)))),
+  list('solo en la segunda (nuevas)', r.onlyB, (c) => h('tr', { class: 'clickable', onclick: () => openPanel('rastro-exchange', { id: c.id }) }, h('td', { style: { color: 'var(--neon)' } }, '+ ' + (c.status ?? 'error')), h('td', { title: c.key }, shortUrl(c.key)))),
+  list('solo en la primera (desaparecieron)', r.onlyA, (c) => h('tr', { class: 'clickable', onclick: () => openPanel('rastro-exchange', { id: c.id }) }, h('td', { style: { color: 'var(--red)' } }, '− ' + (c.status ?? 'error')), h('td', { title: c.key }, shortUrl(c.key)))));
+}
+
+function responderDialog(rule = {}) {
+  const name = h('input', { type: 'text', value: rule.name || '', placeholder: 'opcional' });
+  const pattern = h('input', { type: 'text', value: rule.pattern || '', placeholder: '*://api.ejemplo.com/usuarios*', spellcheck: 'false', style: { width: '100%' } });
+  const method = h('select', {}, ...['', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => h('option', { value: m, selected: (rule.method || '') === m }, m || 'cualquier método')));
+  const status = h('input', { type: 'number', value: rule.status || 200, min: 100, max: 599, style: { width: '90px' } });
+  const ctype = h('input', { type: 'text', value: rule.contentType || 'application/json; charset=utf-8', style: { flex: '1' } });
+  const delay = h('input', { type: 'number', value: rule.delayMs || 0, min: 0, max: 60000, style: { width: '90px' } });
+  const headers = h('textarea', { rows: 3, class: 'code-input', spellcheck: 'false', placeholder: 'Access-Control-Allow-Origin: *' }, headersToText(rule.headers));
+  const body = h('textarea', { rows: 10, class: 'code-input', spellcheck: 'false', placeholder: '{"ok": true}' }, rule.body || '');
+  dialog({
+    title: rule.id ? 'Editar respuesta falsa' : 'Nueva respuesta falsa',
+    width: 720,
+    body: h('div', {}, h('p', { class: 'dim small' }, 'Cuando una pestaña (no privada) pida una URL que coincide, Kapsula contesta con esto sin ir a la red. * es comodín. Sigue activa hasta que la apagues.'),
+      h('label', { class: 'field' }, h('span', {}, 'patrón de URL'), pattern),
+      h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', {}, 'método'), method), h('label', { class: 'field' }, h('span', {}, 'estado'), status), h('label', { class: 'field', style: { flex: '1' } }, h('span', {}, 'tipo de contenido'), ctype), h('label', { class: 'field' }, h('span', {}, 'retraso ms'), delay)),
+      h('label', { class: 'field' }, h('span', {}, 'encabezados extra'), headers),
+      h('label', { class: 'field' }, h('span', {}, 'cuerpo'), body),
+      h('label', { class: 'field' }, h('span', {}, 'nombre'), name)),
+    actions: [{ label: 'Cancelar' }, { label: 'Guardar', cls: 'primary', onClick: async () => {
+      if (!pattern.value.trim()) return pattern.focus(), false;
+      const r = await call('responderSave', { id: rule.id, name: name.value, pattern: pattern.value, method: method.value, status: Number(status.value), contentType: ctype.value, delayMs: Number(delay.value), headers: textToHeaders(headers.value), body: body.value, enabled: rule.enabled !== false });
+      if (r) toast('Respuesta falsa guardada: recarga la página para verla');
+      if (S.panel === 'interceptor') refreshPanel();
+    } }],
+  });
+}
+
+function pausedEditor(p) {
+  const isReq = p.stage === 'request';
+  const method = h('select', {}, ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => h('option', { selected: m === p.method }, m)));
+  const url = h('input', { type: 'text', value: p.url, spellcheck: 'false', style: { width: '100%' } });
+  const status = h('input', { type: 'number', value: p.status || 200, min: 100, max: 599, style: { width: '90px' } });
+  const headers = h('textarea', { rows: 8, class: 'code-input', spellcheck: 'false' }, headersToText(p.headers));
+  const body = h('textarea', { rows: 10, class: 'code-input', spellcheck: 'false' }, p.body || '');
+  dialog({
+    title: isReq ? 'Petición en pausa' : 'Respuesta en pausa',
+    width: 760,
+    body: h('div', {}, h('p', { class: 'dim small' }, `${p.method} ${p.url} · sigue sola a los 5 minutos.`),
+      isReq ? h('div', { class: 'row' }, method, url) : h('label', { class: 'field' }, h('span', {}, 'estado'), status),
+      h('label', { class: 'field' }, h('span', {}, 'encabezados'), headers),
+      h('label', { class: 'field' }, h('span', {}, 'cuerpo'), body)),
+    actions: [
+      { label: 'Descartar', cls: 'danger', onClick: () => call('pausedDrop', p.id) },
+      { label: 'Continuar sin cambios', onClick: () => call('pausedResume', p.id, {}) },
+      { label: 'Continuar con cambios', cls: 'primary', onClick: () => call('pausedResume', p.id, isReq ? { method: method.value, url: url.value, headers: textToHeaders(headers.value), body: body.value } : { status: Number(status.value), headers: textToHeaders(headers.value), body: body.value }) },
+    ],
+  });
+}
+
+async function panelInterceptor() {
+  const st = await call('interceptorStatus');
+  const pat = h('input', { type: 'text', placeholder: '*://ejemplo.com/api/*', spellcheck: 'false', style: { flex: '1' } });
+  const stage = h('select', {}, h('option', { value: 'request' }, 'petición'), h('option', { value: 'response' }, 'respuesta'));
+  const addBp = async () => {
+    if (!pat.value.trim()) return pat.focus();
+    await call('breakpointAdd', { pattern: pat.value.trim(), stage: stage.value });
+    refreshPanel();
+  };
+  pat.addEventListener('keydown', (e) => e.key === 'Enter' && addBp());
+  return panelShell('Interceptar', [h('button', { class: 'btn primary', onclick: () => responderDialog({}) }, ic('add'), 'Respuesta falsa')],
+    h('p', { class: 'dim' }, 'Herramientas para probar sitios: respuestas falsas permanentes y pausas para ver y editar peticiones a mano. Actúan en tus pestañas no privadas, en el marco principal de cada página.'),
+    st.paused.length ? h('div', {}, h('div', { class: 'section-label' }, `en pausa (${st.paused.length})`),
+      h('div', { class: 'list' }, ...st.paused.map((p) => h('div', { class: 'item' }, h('span', { class: 'tag err' }, p.stage === 'request' ? 'petición' : 'respuesta'),
+        h('div', { class: 'main' }, h('div', { class: 't mono' }, `${p.method} ${shortUrl(p.url)}`), h('div', { class: 's' }, `${p.waitingSeconds} s esperando`)),
+        h('div', { class: 'acts show' }, h('button', { class: 'btn primary', onclick: () => pausedEditor(p) }, 'Ver y editar'), h('button', { class: 'btn', onclick: () => call('pausedResume', p.id, {}) }, 'Continuar'), h('button', { class: 'btn danger', onclick: () => call('pausedDrop', p.id) }, 'Descartar')))))) : null,
+    h('div', { class: 'section-label', style: { marginTop: '14px' } }, 'pausas'),
+    h('div', { class: 'row', style: { marginBottom: '8px' } }, pat, stage, h('button', { class: 'btn', onclick: addBp }, ic('pause'), 'Pausar')),
+    h('div', { class: 'list' }, st.breakpoints.length ? st.breakpoints.map((b) => h('div', { class: 'item' }, h('div', { class: 'main' }, h('div', { class: 't mono' }, b.pattern), h('div', { class: 's' }, `pausa la ${b.stage === 'request' ? 'petición' : 'respuesta'}${b.method ? ' · ' + b.method : ''} · se quitan al cerrar Kapsula`)),
+      h('button', { class: 'icon-btn', title: 'Quitar', onclick: async () => {
+        await call('breakpointRemove', b.id);
+        refreshPanel();
+      } }, ic('delete')))) : h('div', { class: 'empty' }, 'Sin pausas.')),
+    h('div', { class: 'section-label', style: { marginTop: '14px' } }, 'respuestas falsas'),
+    h('div', { class: 'list' }, st.rules.length ? st.rules.map((r) => h('div', { class: 'item' },
+      sw(r.enabled !== false, async (v) => {
+        await call('responderToggle', r.id, v);
+        refreshPanel();
+      }),
+      h('div', { class: 'main' }, h('div', { class: 't mono' }, (r.method ? r.method + ' ' : '') + r.pattern), h('div', { class: 's' }, [r.name, `responde ${r.status}`, r.contentType, r.delayMs ? `tras ${r.delayMs} ms` : null, `${r.hits} usos`, r.byAgent ? 'creada por el agente (solo en sitios de Rastro)' : null].filter(Boolean).join(' · '))),
+      h('div', { class: 'acts show' }, h('button', { class: 'icon-btn', title: 'Editar', onclick: () => responderDialog(r) }, ic('edit')),
+        h('button', { class: 'icon-btn', title: 'Eliminar', onclick: async () => {
+          await call('responderRemove', r.id);
+          refreshPanel();
+        } }, ic('delete'))))) : h('div', { class: 'empty' }, 'Sin respuestas falsas.')));
+}
+
 // ------------------------------------------------------------------ eventos
 function renderNoteBar() {
   const bar = $('#notebar');
@@ -1684,11 +1946,14 @@ function renderNoteBar() {
   if (rec) notes.push(h('span', { class: 'note rec' }, `grabando guion · ${rec.steps} pasos${rec.tabId !== t?.id ? ' (en otra pestaña)' : ''}`),
     h('button', { class: 'btn primary', onclick: () => stopRecordingDialog() }, 'Detener y guardar'),
     h('button', { class: 'btn ghost', onclick: () => call('recStop', true) }, 'Descartar'));
+  const icp = S.tabs.interceptor;
+  if (icp?.paused) notes.push(h('span', { class: 'note rec' }, `${icp.paused} ${icp.paused === 1 ? 'petición en pausa' : 'peticiones en pausa'}`),
+    h('button', { class: 'btn primary', onclick: () => openPanel('interceptor') }, 'Revisar'));
   if (t?.emulation) notes.push(h('span', { class: 'note' }, ic('code'), 'emulando: ' + t.emulation),
     h('button', { class: 'btn ghost', onclick: () => emulationDialog() }, 'Cambiar'),
     h('button', { class: 'btn ghost', onclick: () => call('setEmulation', t.id, null) }, 'Quitar'));
   bar.hidden = !notes.length;
-  const key = JSON.stringify([rec, t?.id, t?.emulation]);
+  const key = JSON.stringify([rec, t?.id, t?.emulation, icp?.paused]);
   if (bar.dataset.key !== key) {
     bar.dataset.key = key;
     bar.replaceChildren(...notes);
@@ -1737,7 +2002,7 @@ async function emulationDialog() {
   });
 }
 
-const fmtBytes = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round((b || 0) / 1024) + ' KB');
+const fmtBytes = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : (b || 0) + ' B');
 async function panelPerf(arg) {
   const t = sel();
   // La página tiene que verse mientras carga (una página oculta no registra FCP ni LCP).
@@ -2018,6 +2283,11 @@ async function init() {
   });
   kapsula.on('find', () => openFind());
   kapsula.on('palette', () => openPalette());
+  let icpTimer;
+  kapsula.on('interceptor', () => {
+    clearTimeout(icpTimer);
+    if (S.panel === 'interceptor') icpTimer = setTimeout(renderPanel, 150);
+  });
   kapsula.on('toggle-bookmark', () => toggleBookmark());
   kapsula.on('open-panel', (name) => (name === 'fire' ? fireDialog() : openPanel(name)));
   kapsula.on('window-fullscreen', () => setTimeout(reportBounds, 50));

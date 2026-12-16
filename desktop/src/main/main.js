@@ -16,6 +16,8 @@ const updates = require('./updates');
 const identity = require('./identity');
 const backup = require('./backup');
 const { PageTools, registerMcpTools, perfText, uniquePath } = require('./tools');
+const { Interceptor } = require('./interceptor');
+const taller = require('./rastro/taller');
 const { Rastro } = require('./rastro');
 const { SEARCH_ENGINES, host, baseDomain, isHttp } = require('./urls');
 const { ENGINE_CREDIT } = require('./filter-catalog');
@@ -48,6 +50,7 @@ if (process.argv.includes('--mcp-stdio')) {
   let mcp = null;
   let rastro = null;
   let tools = null;
+  let interceptor = null;
   const pendingUrls = urlsFromArgv(process.argv);
 
   const send = (channel, payload) => {
@@ -126,6 +129,15 @@ if (process.argv.includes('--mcp-stdio')) {
       notify: send,
     });
     mcp.rastro = rastro;
+    interceptor = new Interceptor({ store, tabs, notify: send });
+    interceptor.isRecorded = (wc) => !!rastro._recorder?.attached?.has(wc.id);
+    interceptor.hostAllowed = (url) => rastro.hostAllowed(url);
+    interceptor.onRefresh = () => rastro.recording && rastro.control.refreshFetch().catch(() => {});
+    rastro.interceptor = interceptor;
+    tabs.interceptorStatus = () => {
+      const n = interceptor.paused.size;
+      return n || interceptor.breakpoints.length || interceptor.compiled.length ? { paused: n, breakpoints: interceptor.breakpoints.length, rules: interceptor.compiled.length } : null;
+    };
     tools = new PageTools({ store, tabs, notify: send, downloadsDir: app.getPath('downloads') });
     mcp.extraTools = registerMcpTools(tools);
     tabs.recordingStatus = () => tools.status();
@@ -635,6 +647,78 @@ if (process.argv.includes('--mcp-stdio')) {
       const r = rastro.exportReport(id);
       shell.openPath(r.path);
       return r.path;
+    },
+    interceptorStatus: () => interceptor.status(),
+    responderSave: (rule) => {
+      try {
+        return interceptor.upsertRule(rule);
+      } catch (e) {
+        toast(e.message);
+        return null;
+      }
+    },
+    responderRemove: (id) => interceptor.removeRule(id),
+    responderToggle: (id, on) => interceptor.setRuleEnabled(id, on),
+    breakpointAdd: (b) => {
+      try {
+        return interceptor.addBreakpoint(b);
+      } catch (e) {
+        toast(e.message);
+        return null;
+      }
+    },
+    breakpointRemove: (id) => interceptor.removeBreakpoint(id),
+    pausedResume: (id, patch) => interceptor.resume(id, patch || {}).catch((e) => toast(e.message)),
+    pausedDrop: (id) => interceptor.drop(id).catch((e) => toast(e.message)),
+    rastroExchanges: (captureId, filter = {}, offset = 0) => {
+      const cid = rastro.captureId(captureId);
+      const where = ['captureId = ?'];
+      const args = [cid];
+      if (filter.text) {
+        where.push('url LIKE ?');
+        args.push(`%${filter.text}%`);
+      }
+      if (filter.errors) where.push('(error IS NOT NULL OR status >= 400)');
+      if (filter.type) {
+        where.push('LOWER(resourceType) = ?');
+        args.push(String(filter.type).toLowerCase());
+      }
+      const w = where.join(' AND ');
+      const total = rastro.db.get(`SELECT COUNT(*) AS n FROM exchanges WHERE ${w}`, ...args).n;
+      const rows = rastro.db.all(`SELECT id, method, url, resourceType AS type, status, respBytes AS bytes, error, sw, ts, endTs FROM exchanges WHERE ${w} ORDER BY seq LIMIT 300 OFFSET ?`, ...args, offset);
+      return { captureId: cid, capture: rastro.db.capture(cid), total, rows };
+    },
+    rastroExchange: (id) => {
+      // La interfaz es del usuario: ve sus propios datos completos (el ocultamiento es para el agente).
+      const e = rastro.exchange(id);
+      const body = (sha) => {
+        if (!sha) return null;
+        const info = rastro.db.bodyInfo(sha);
+        const buf = rastro.db.readBody(sha);
+        if (!buf) return null;
+        const textual = require('./rastro/redact').isTextual(info?.contentType);
+        return { contentType: info?.contentType, bytes: buf.length, text: textual ? buf.subarray(0, 256 * 1024).toString('utf8') : null, truncated: textual && buf.length > 256 * 1024 };
+      };
+      return { ...e, reqHeaders: JSON.parse(e.reqHeadersJson || '[]'), respHeaders: JSON.parse(e.respHeadersJson || '[]'), reqBody: body(e.reqBodySha), respBody: body(e.respBodySha), request: taller.requestOf(rastro.db, e, true) };
+    },
+    rastroAsCode: (id, format) => taller.toCode(taller.requestOf(rastro.db, rastro.exchange(id), true), format),
+    rastroReplay: async (req, containerId) => {
+      try {
+        return await taller.replay(sessions.get(containerId || null, false), req);
+      } catch (e) {
+        return { error: e.message };
+      }
+    },
+    rastroCompare: (a, b) => {
+      const r = taller.compare(rastro.db, rastro.captureId(a), rastro.captureId(b));
+      return { ...r, text: taller.compareText(r) };
+    },
+    rastroSearch: (cid, q) => {
+      try {
+        return taller.search(rastro.db, rastro.captureId(cid), q, { includeSecrets: true, limit: 200 });
+      } catch (e) {
+        return { error: e.message, matches: [] };
+      }
     },
     rastroOpenFolder: () => {
       require('fs').mkdirSync(rastro.dir, { recursive: true });

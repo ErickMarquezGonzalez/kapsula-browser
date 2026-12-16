@@ -242,6 +242,7 @@ class Recorder extends EventEmitter {
     } catch {
       /* pestaña cerrada */
     }
+    this.onDetached?.(entry.tab, wc);
     if (emit) this.emit('status', this.status());
   }
 

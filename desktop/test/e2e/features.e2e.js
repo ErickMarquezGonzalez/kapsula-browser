@@ -23,6 +23,10 @@ const server = http.createServer((req, res) => {
   if (req.url === '/eco') return html(page(`<pre id="h">${JSON.stringify(req.headers).replace(/</g, '&lt;')}</pre>`, 'Eco'));
   if (req.url === '/form2') return html(page(`<h1 id="out">-</h1><input id="nombre" placeholder="Nombre"><input id="clave" type="password"><button id="ok" onclick="document.getElementById('out').textContent='hola '+document.getElementById('nombre').value+(document.getElementById('clave').value?' con clave':'')">Enviar</button><img src="/img.png" width="10" height="10">`, 'Formulario'));
   if (req.url === '/img.png') { res.setHeader('content-type', 'image/png'); return res.end(Buffer.alloc(40000)); }
+  if (req.url.startsWith('/api/datos')) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ dato: 'secreto-xyz', cookie: req.headers.cookie || null, extra: req.headers['x-extra'] || null })); }
+  if (req.url.startsWith('/api/nuevo')) { res.setHeader('content-type', 'application/json'); return res.end('{"nuevo":true}'); }
+  if (req.url.startsWith('/api/eco')) { let b = ''; req.on('data', (c) => (b += c)); return req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ method: req.method, body: b })); }); }
+  if (req.url.startsWith('/rpage')) return html(page(`<p id="r">…</p><script>fetch('/api/datos').then(r => r.text()).then(t => { document.getElementById('r').textContent = t; ${req.url.includes('v=2') ? "fetch('/api/nuevo');" : ''} })</script>`, 'Rastro'));
   if (req.url === '/enlaces') return html(page(`<a id="fuera" href="http://otro.test:${PORT}/eco">fuera</a> <a id="dentro" href="/eco">dentro</a>`, 'Enlaces'));
   res.writeHead(404); res.end('no');
 });
@@ -47,7 +51,7 @@ const proxy = http.createServer((req, res) => {
 proxy.listen(PROXY_PORT, '127.0.0.1');
 
 app.on('browser-window-created', (_, win) => {
-  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).then(() => runUi(win)).then(() => runTools(win)).then(() => shots(win)).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
+  win.webContents.once('did-finish-load', () => setTimeout(() => run(win).then(() => runUi(win)).then(() => runTools(win)).then(() => runRastroTools(win)).then(() => shots(win)).catch((e) => log('EXCEPCIÓN', e.stack)).finally(() => {
     const fails = results.filter((r) => !r[1]);
     log(`RESULTADO: ${results.length - fails.length}/${results.length} OK`);
     process.exitCode = fails.length ? 1 : 0;
@@ -352,5 +356,161 @@ async function runTools(win) {
   check('MCP list_macros', lm.text.includes('Saludar') && lm.text.includes('contraseña en'), lm.text.slice(0, 160));
   const rm = await tool('run_macro', { tab_id: tabId, macro_id: m.id });
   check('MCP run_macro', /Guion completado/.test(rm.text), rm.text.slice(0, 200));
+  await call('mcpSet', { mcpEnabled: false });
+}
+
+async function runRastroTools(win) {
+  const ui = (c) => win.webContents.executeJavaScript(c);
+  const call = (m, ...a) => ui(`kapsula.call(${JSON.stringify(m)}, ...${JSON.stringify(a)})`);
+  const B = `http://127.0.0.1:${PORT}`;
+  const shot = async (n) => { if (!process.env.KAPSULA_SHOTS) return; await sleep(400); fs.writeFileSync(path.join(process.env.KAPSULA_SHOTS, n + '.png'), (await win.webContents.capturePage()).toPNG()); };
+  const wcOf = async (suffix, ms = 8000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const w = webContents.getAllWebContents().find((x) => !x.isDestroyed() && x.getURL().endsWith(suffix));
+      if (w && !w.isLoading()) return w;
+      await sleep(100);
+    }
+    return null;
+  };
+  const textOf = async (w, ms = 5000) => {
+    const end = Date.now() + ms;
+    let t = '';
+    while (Date.now() < end) {
+      t = await w.executeJavaScript('document.getElementById("r")?.textContent || ""').catch(() => '');
+      if (t && t !== '…') return t;
+      await sleep(100);
+    }
+    return t;
+  };
+  await call('rastroSet', { rastroEnabled: true, rastroIntercept: true });
+  const cfg = await call('mcpSet', { mcpEnabled: true, mcpContainers: ['none'], mcpConfirm: 'never' });
+  await sleep(400);
+  let id = 0;
+  const rpc = async (method, params) => {
+    const rr = await fetch(cfg.url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + cfg.token }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
+    return JSON.parse(await rr.text());
+  };
+  const tool = async (name, args = {}) => {
+    const rr = await rpc('tools/call', { name, arguments: args });
+    const text = rr.result?.content?.map((c) => c.text || '').join('\n') || JSON.stringify(rr);
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* texto */ }
+    return { text, json, isError: !!rr.result?.isError };
+  };
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+  // dos grabaciones del mismo sitio; la segunda pide una API más
+  const grab = async (name, url) => {
+    await tool('rastro_start', { name });
+    const o = await tool('open_tab', { url, container: 'none' });
+    await sleep(1500);
+    await tool('rastro_stop');
+    return o;
+  };
+  await grab('A', `${B}/rpage`);
+  await grab('B', `${B}/rpage?v=2`);
+  const caps = await call('rastroCaptures');
+  const capA = caps.find((c) => c.name === 'A');
+  const capB = caps.find((c) => c.name === 'B');
+  check('dos grabaciones para comparar', capA && capB, JSON.stringify(caps.map((c) => c.name)));
+  const list = await call('rastroExchanges', capA.id, { text: '/api/datos' });
+  const ex = list.rows[0];
+  check('visor: filtrar peticiones por URL', list.total === 1 && ex && ex.status === 200, JSON.stringify(list.rows));
+  const det = await call('rastroExchange', ex.id);
+  check('visor: detalle con cuerpo de la respuesta', det.respBody?.text?.includes('secreto-xyz') && det.reqHeaders.length > 0);
+  const curl = await call('rastroAsCode', ex.id, 'curl');
+  check('copiar como cURL', curl.startsWith('curl') && curl.includes(`${B}/api/datos`), curl.slice(0, 120));
+  const py = await call('rastroAsCode', ex.id, 'python');
+  const ps = await call('rastroAsCode', ex.id, 'powershell');
+  check('copiar como Python y PowerShell', /requests\.(get|request)/.test(py) && /Invoke-WebRequest/.test(ps));
+  const rep = await call('rastroReplay', { ...det.request, headers: [...det.request.headers, { name: 'X-Extra', value: 'hola' }] }, null);
+  check('reenviar con un encabezado nuevo', rep.status === 200 && rep.body.includes('"extra":"hola"'), JSON.stringify(rep).slice(0, 200));
+  const sr = await call('rastroSearch', capA.id, 'secreto-xyz');
+  check('buscar en los cuerpos de una grabación', sr.matches.some((m) => m.in === 'cuerpo de la respuesta' && m.snippet.includes('secreto-xyz')), JSON.stringify(sr.matches));
+  const srx = await call('rastroSearch', capA.id, '/secre?to-x+yz/');
+  check('buscar con expresión regular', srx.matches.length >= 1);
+  const cmp = await call('rastroCompare', capA.id, capB.id);
+  check('comparar dos grabaciones: la API nueva aparece', cmp.onlyB.some((c) => c.key.includes('/api/nuevo')) && cmp.totals.b === cmp.totals.a + 1, JSON.stringify(cmp));
+  // interfaz
+  log('panel', await ui(`openPanel('rastro-capture', { id: ${JSON.stringify(capA.id)} }).then(() => 'ok', (e) => e.stack)`));
+  await sleep(500);
+  check('panel de la grabación', /api\/datos/.test(await ui('document.getElementById("page").textContent')));
+  log('panel', await ui(`openPanel('rastro-exchange', { id: ${ex.id} }).then(() => 'ok', (e) => e.stack)`));
+  await sleep(500);
+  await shot('rastro-detalle');
+  check('panel del detalle', /secreto-xyz/.test(await ui('document.getElementById("page").textContent')));
+  log('panel', await ui(`openPanel('rastro-compare', { a: ${JSON.stringify(capA.id)}, b: ${JSON.stringify(capB.id)} }).then(() => 'ok', (e) => e.stack)`));
+  await sleep(500);
+  await shot('rastro-comparar');
+  check('panel de comparación', /nuevas/.test(await ui('document.getElementById("page").textContent')));
+  await ui('closePanel && closePanel()').catch(() => {});
+  // MCP
+  const ms = await tool('rastro_search', { capture_id: capA.id, query: 'secreto-xyz' });
+  check('MCP rastro_search', ms.json?.matches?.length >= 1, ms.text.slice(0, 160));
+  const mc = await tool('rastro_as_code', { exchange_id: ex.id, format: 'fetch' });
+  check('MCP rastro_as_code', /fetch\(/.test(mc.json?.code || ''), mc.text.slice(0, 160));
+  const mr = await tool('rastro_replay', { exchange_id: ex.id, set_headers: [{ name: 'X-Extra', value: 'agente' }] });
+  check('MCP rastro_replay', mr.json?.status === 200 && mr.json.body.includes('agente'), mr.text.slice(0, 200));
+  const mrx = await tool('rastro_replay', { url: 'https://example.com/' });
+  check('MCP rastro_replay rechaza sitios no permitidos', mrx.isError, mrx.text.slice(0, 120));
+  const mcmp = await tool('rastro_compare', { capture_a: capA.id, capture_b: capB.id });
+  check('MCP rastro_compare', mcmp.json?.onlyB >= 1, mcmp.text.slice(0, 160));
+  // respuestas falsas permanentes (sin grabar)
+  const rule = await call('responderSave', { pattern: `*://127.0.0.1:${PORT}/api/datos*`, status: 200, contentType: 'application/json', body: '{"falso":1}' });
+  check('guardar respuesta falsa', rule && rule.id);
+  let t1 = await call('newTab', { url: `${B}/rpage?f=1`, containerId: null });
+  let w = await wcOf('/rpage?f=1');
+  let txt = await textOf(w);
+  check('la página recibe la respuesta falsa', txt === '{"falso":1}', txt);
+  const stat = await call('interceptorStatus');
+  check('la regla cuenta sus usos', stat.rules.find((r) => r.id === rule.id)?.hits >= 1);
+  await call('responderToggle', rule.id, false);
+  await sleep(300);
+  w.reload();
+  await sleep(800);
+  txt = await textOf(w);
+  check('apagada, vuelve la respuesta real', txt.includes('secreto-xyz'), txt);
+  await call('responderRemove', rule.id);
+  // agente: respuesta falsa propia
+  const am = await tool('rastro_mock_set', { pattern: `*://127.0.0.1:${PORT}/api/datos*`, body: '{"agente":1}', content_type: 'application/json' });
+  check('MCP rastro_mock_set', am.json?.id, am.text.slice(0, 160));
+  w.reload();
+  await sleep(800);
+  txt = await textOf(w);
+  check('respuesta falsa del agente en sitio permitido', txt === '{"agente":1}', txt);
+  const al = await tool('rastro_mock_list');
+  check('MCP rastro_mock_list', al.json?.rules?.some((r) => r.byAgent && r.hits >= 1));
+  await tool('rastro_mock_remove', { id: am.json.id });
+  // pausar y editar a mano
+  const bp = await call('breakpointAdd', { pattern: '*/api/eco*', stage: 'request' });
+  check('añadir pausa', bp && bp.id);
+  await sleep(300);
+  const pending = w.executeJavaScript(`fetch('/api/eco', { method: 'POST', body: 'original' }).then((r) => r.text())`);
+  let paused = [];
+  for (let i = 0; i < 50 && !paused.length; i++) {
+    await sleep(100);
+    paused = (await call('interceptorStatus')).paused;
+  }
+  check('la petición queda en pausa', paused.length === 1 && paused[0].body === 'original', JSON.stringify(paused).slice(0, 200));
+  await sleep(300);
+  check('la barra avisa de la pausa', /en pausa/.test(await ui('document.getElementById("notebar").textContent')));
+  log('panel', await ui(`openPanel('interceptor').then(() => 'ok', (e) => e.stack)`));
+  await sleep(400);
+  await shot('interceptar');
+  check('panel de interceptar muestra la pausa', /Ver y editar/.test(await ui('document.getElementById("page").textContent')));
+  await call('pausedResume', paused[0].id, { body: 'editado', method: 'PUT' });
+  const out = JSON.parse(await pending);
+  check('continúa con el cuerpo y el método editados', out.body === 'editado' && out.method === 'PUT', JSON.stringify(out));
+  const pending2 = w.executeJavaScript(`fetch('/api/eco', { method: 'POST', body: 'x' }).then(() => 'ok', () => 'descartada')`);
+  paused = [];
+  for (let i = 0; i < 50 && !paused.length; i++) {
+    await sleep(100);
+    paused = (await call('interceptorStatus')).paused;
+  }
+  await call('pausedDrop', paused[0]?.id);
+  check('descartar una petición en pausa', (await pending2) === 'descartada');
+  await call('breakpointRemove', bp.id);
+  await sleep(300);
+  check('sin pausas, la petición pasa directo', (await w.executeJavaScript(`fetch('/api/eco', { method: 'POST', body: 'y' }).then((r) => r.json()).then((j) => j.body)`)) === 'y');
   await call('mcpSet', { mcpEnabled: false });
 }
