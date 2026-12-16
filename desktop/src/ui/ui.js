@@ -359,7 +359,12 @@ function paletteCommands() {
       cmd('Página', 'Guardar página como…', () => call('savePage', t.id), { icon: 'save', key: 'Ctrl+S' }),
       cmd('Página', 'Limpiar este sitio (botón de fuego)', () => fireDialog({ mode: 'site' }), { icon: 'fire' }),
       cmd('Página', `Abrir siempre ${hostOf(t.url)} en un contenedor…`, () => containerPicker($('#btn-menu'), { title: `Abrir siempre ${hostOf(t.url)} en…`, showNone: false, showPrivate: false, onPick: (cid) => call('assignSite', t.id, cid) }), { icon: 'rules' }),
-      cmd('Página', 'Herramientas de desarrollador', () => call('devtools', t.id), { icon: 'code', key: 'F12' }));
+      cmd('Página', 'Herramientas de desarrollador', () => call('devtools', t.id), { icon: 'code', key: 'F12' }),
+      cmd('Página', 'Guardar como PDF…', () => call('savePdf', t.id), { icon: 'save' }),
+      cmd('Página', 'Medir rendimiento', () => openPanel('perf', 'run'), { icon: 'reload' }),
+      cmd('Página', 'Emulación (dispositivo, red, CPU, tema)…', () => emulationDialog(), { icon: 'fullscreen' }),
+      t.emulation ? cmd('Página', 'Quitar emulación', () => call('setEmulation', t.id, null), { icon: 'close' }) : null,
+      S.tabs.recording ? cmd('Página', 'Detener grabación de acciones', () => stopRecordingDialog(), { icon: 'pause' }) : cmd('Página', 'Grabar acciones (guion)', () => call('recStart', t.id), { icon: 'play' }));
     for (const extra of window.KAPSULA_PAGE_COMMANDS || []) out.push(extra(t));
   }
   out.push(cmd('Abrir', 'Favoritos', () => openPanel('bookmarks'), { icon: 'bookmark', key: 'Ctrl+Mayús+B' }),
@@ -368,6 +373,7 @@ function paletteCommands() {
     cmd('Abrir', 'Contenedores', () => openPanel('containers'), { icon: 'containers' }),
     cmd('Abrir', 'Reglas por dominio', () => openPanel('rules'), { icon: 'rules' }),
     cmd('Abrir', 'Scripts de usuario', () => openPanel('scripts'), { icon: 'script' }),
+    cmd('Abrir', 'Guiones (acciones grabadas)', () => openPanel('macros'), { icon: 'script' }),
     cmd('Abrir', 'Agentes de IA (MCP)', () => openPanel('agent'), { icon: 'terminal' }),
     cmd('Abrir', 'Listas de filtros', () => openPanel('filters'), { icon: 'shield' }),
     cmd('Abrir', 'Ajustes', () => openPanel('settings'), { icon: 'settings', key: 'Ctrl+,' }),
@@ -899,6 +905,13 @@ function mainMenu() {
     { node: zoomRow },
     { label: 'Imprimir…', icon: 'print', key: 'Ctrl+P', onClick: () => call('print', t.id), disabled: !hasPage },
     { label: 'Guardar página como…', icon: 'save', key: 'Ctrl+S', onClick: () => call('savePage', t.id), disabled: !hasPage },
+    { label: 'Guardar como PDF…', icon: 'save', onClick: () => call('savePdf', t.id), disabled: !hasPage },
+    'sep',
+    S.tabs.recording ? { label: 'Detener grabación de acciones', icon: 'pause', onClick: () => stopRecordingDialog() }
+      : { label: 'Grabar acciones (guion)', icon: 'play', onClick: () => call('recStart', t.id).then(() => toast('Grabando: haz los pasos y pulsa «Detener y guardar»')), disabled: !t || t.private },
+    { label: 'Guiones', icon: 'script', onClick: () => openPanel('macros') },
+    { label: 'Emulación…', icon: 'fullscreen', onClick: () => emulationDialog(), disabled: !t?.url },
+    { label: 'Medir rendimiento', icon: 'reload', onClick: () => openPanel('perf', 'run'), disabled: !hasPage },
     { label: 'Herramientas de desarrollador', icon: 'code', key: 'F12', onClick: () => call('devtools', t.id), disabled: !t?.url },
     'sep',
     { label: 'Ajustes', icon: 'settings', key: 'Ctrl+,', onClick: () => openPanel('settings') },
@@ -978,7 +991,7 @@ function panelShell(title, actions, ...body) {
 async function renderPanel() {
   const page = $('#page');
   const name = S.panel;
-  const renderers = { containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent, 'agent-history': panelAgentHistory, rastro: panelRastro };
+  const renderers = { perf: panelPerf, macros: panelMacros, containers: panelContainers, rules: panelRules, bookmarks: panelBookmarks, history: panelHistory, downloads: panelDownloads, settings: panelSettings, filters: panelFilters, scripts: panelScripts, 'script-edit': panelScriptEdit, agent: panelAgent, 'agent-history': panelAgentHistory, rastro: panelRastro };
   const fn = renderers[name];
   if (!fn) return closePanel();
   const scroll = page.scrollTop;
@@ -1663,8 +1676,172 @@ async function panelRastro() {
 }
 
 // ------------------------------------------------------------------ eventos
+function renderNoteBar() {
+  const bar = $('#notebar');
+  const t = sel();
+  const rec = S.tabs.recording;
+  const notes = [];
+  if (rec) notes.push(h('span', { class: 'note rec' }, `grabando guion · ${rec.steps} pasos${rec.tabId !== t?.id ? ' (en otra pestaña)' : ''}`),
+    h('button', { class: 'btn primary', onclick: () => stopRecordingDialog() }, 'Detener y guardar'),
+    h('button', { class: 'btn ghost', onclick: () => call('recStop', true) }, 'Descartar'));
+  if (t?.emulation) notes.push(h('span', { class: 'note' }, ic('code'), 'emulando: ' + t.emulation),
+    h('button', { class: 'btn ghost', onclick: () => emulationDialog() }, 'Cambiar'),
+    h('button', { class: 'btn ghost', onclick: () => call('setEmulation', t.id, null) }, 'Quitar'));
+  bar.hidden = !notes.length;
+  const key = JSON.stringify([rec, t?.id, t?.emulation]);
+  if (bar.dataset.key !== key) {
+    bar.dataset.key = key;
+    bar.replaceChildren(...notes);
+  }
+}
+
+function stopRecordingDialog() {
+  const name = h('input', { type: 'text', placeholder: 'Ej.: Entrar al panel y descargar el informe', maxlength: '80' });
+  dialog({
+    title: 'Guardar guion',
+    body: h('div', {}, h('label', { class: 'field' }, h('span', {}, 'nombre'), name), h('p', { class: 'dim small' }, 'Las contraseñas no se guardan: al repetir el guion, esos pasos se omiten y los escribes tú.')),
+    actions: [{ label: 'Descartar', onClick: () => call('recStop', true) }, { label: 'Guardar', cls: 'primary', onClick: async () => {
+      const m = await call('recStop', false, name.value);
+      toast(m ? `Guion «${m.name}» guardado (${m.steps.length} pasos)` : 'No había acciones que guardar');
+    } }],
+  });
+}
+
+async function emulationDialog() {
+  const t = sel();
+  if (!t) return;
+  const o = await call('emulationOptions');
+  const cur = (await call('getEmulation', t.id)) || {};
+  const opt = (v, label, selv) => h('option', { value: v, selected: String(selv ?? '') === String(v) }, label);
+  const device = h('select', {}, opt('', 'Normal (ventana actual)', cur.device), ...o.devices.map((d) => opt(d.key, `${d.label} · ${d.width}×${d.height}`, cur.device)), opt('custom', 'Personalizado…', cur.device));
+  const w = h('input', { type: 'number', value: cur.width || 1024, min: 200, max: 4000, style: { width: '90px' } });
+  const hh = h('input', { type: 'number', value: cur.height || 768, min: 200, max: 4000, style: { width: '90px' } });
+  const custom = h('div', { class: 'row', hidden: cur.device !== 'custom' }, w, '×', hh);
+  device.addEventListener('change', () => (custom.hidden = device.value !== 'custom'));
+  const net = h('select', {}, opt('', 'Sin límite', cur.network), ...o.networks.map((n) => opt(n.key, n.label, cur.network)));
+  const cpu = h('select', {}, ...o.cpu.map((c) => opt(c.key, c.label, cur.cpu || 1)));
+  const scheme = h('select', {}, opt('', 'El de la página', cur.scheme), opt('dark', 'Oscuro', cur.scheme), opt('light', 'Claro', cur.scheme));
+  const motion = h('input', { type: 'checkbox', checked: !!cur.reducedMotion });
+  dialog({
+    title: 'Emulación en esta pestaña',
+    body: h('div', {}, h('p', { class: 'dim small' }, 'Solo afecta a esta pestaña y se quita al cerrarla. Recarga para ver la carga completa con estas condiciones.'),
+      h('label', { class: 'field' }, h('span', {}, 'dispositivo'), device), custom,
+      h('div', { class: 'row' }, h('label', { class: 'field' }, h('span', {}, 'red'), net), h('label', { class: 'field' }, h('span', {}, 'cpu'), cpu), h('label', { class: 'field' }, h('span', {}, 'tema'), scheme)),
+      h('label', { class: 'row small' }, motion, 'Reducir animaciones (prefers-reduced-motion)')),
+    actions: [{ label: 'Quitar todo', onClick: () => call('setEmulation', t.id, null) }, { label: 'Aplicar', cls: 'primary', onClick: async () => {
+      await call('setEmulation', t.id, { device: device.value, width: Number(w.value), height: Number(hh.value), network: net.value, cpu: Number(cpu.value), scheme: scheme.value, reducedMotion: motion.checked });
+    } }, { label: 'Aplicar y recargar', cls: 'primary', onClick: async () => {
+      await call('setEmulation', t.id, { device: device.value, width: Number(w.value), height: Number(hh.value), network: net.value, cpu: Number(cpu.value), scheme: scheme.value, reducedMotion: motion.checked });
+      call('reload', t.id);
+    } }],
+  });
+}
+
+const fmtBytes = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round((b || 0) / 1024) + ' KB');
+async function panelPerf(arg) {
+  const t = sel();
+  // La página tiene que verse mientras carga (una página oculta no registra FCP ni LCP).
+  const run = async (trace) => {
+    if (!t) return;
+    S.perf = { running: true, tabId: t.id };
+    closePanel();
+    toast('Midiendo el rendimiento: la página se recarga…');
+    try {
+      S.perf = { result: await call('measure', t.id, { trace }), tabId: t.id };
+    } catch (e) {
+      S.perf = { error: String(e.message || e).replace(/^Error invoking remote method[^:]*: (Error: )?/, ''), tabId: t.id };
+    }
+    openPanel('perf');
+  };
+  if (arg === 'run' && !S.perf?.running) {
+    S.panelArg = null;
+    setTimeout(() => run(false), 0);
+  }
+  const acts = [h('button', { class: 'btn', disabled: S.perf?.running, onclick: () => run(true), title: 'Además guarda una traza para abrir en las herramientas de desarrollador (Rendimiento → Cargar perfil)' }, 'Medir y guardar traza'),
+    h('button', { class: 'btn primary', disabled: S.perf?.running, onclick: () => run(false) }, ic('reload'), 'Medir')];
+  const p = S.perf;
+  const body = [];
+  body.push(h('p', { class: 'dim' }, 'Recarga la pestaña actual sin caché y mide cuánto tarda en aparecer el contenido, cuánto pesa, qué la frena y qué se puede mejorar. Combínalo con la emulación (red 3G, CPU lenta) para ver la experiencia en un teléfono.'));
+  if (!p) body.push(h('div', { class: 'empty' }, 'Pulsa «Medir» con una página abierta.'));
+  else if (p.running) body.push(h('div', { class: 'empty' }, 'Midiendo… (recargando la página)'));
+  else if (p.error) body.push(h('div', { class: 'empty' }, p.error));
+  else {
+    const r = p.result;
+    const card = (label, value, rating) => h('div', { class: 'perf-card ' + (rating || '') }, h('div', { class: 'l' }, label), h('div', { class: 'v' }, value));
+    body.push(h('div', { class: 'mono small dim' }, r.url),
+      h('div', { class: 'perf-grid' },
+        card('LCP · contenido', r.timings.lcp ? (r.timings.lcp / 1000).toFixed(2) + ' s' : '—', r.ratings.lcp),
+        card('FCP · primer dibujo', r.timings.fcp ? (r.timings.fcp / 1000).toFixed(2) + ' s' : '—', r.ratings.fcp),
+        card('CLS · saltos', String(r.cls), r.ratings.cls),
+        card('TTFB · servidor', r.timings.ttfb + ' ms', r.ratings.ttfb),
+        card('Carga completa', (r.timings.load / 1000).toFixed(2) + ' s'),
+        card('Peticiones', String(r.requests)),
+        card('Peso', fmtBytes(r.totalBytes)),
+        card('Terceros', `${r.thirdParty.requests} · ${r.thirdParty.hosts.length} sitios`),
+        card('Bloqueadas', String(r.blockedByKapsula)),
+        card('Tareas largas', `${r.longTasks.count} · ${r.longTasks.ms} ms`)),
+      h('div', { class: 'section-label' }, 'sugerencias'),
+      h('ul', {}, ...r.tips.map((x) => h('li', { style: { margin: '6px 0' } }, x))),
+      h('div', { class: 'section-label' }, 'lo más pesado'),
+      h('table', { class: 'perf-table' }, ...r.heaviest.map((x) => h('tr', {}, h('td', {}, fmtBytes(x.size)), h('td', {}, x.type), h('td', {}, x.ms + ' ms'), h('td', { title: x.url }, x.url)))),
+      h('div', { class: 'section-label' }, 'lo más lento'),
+      h('table', { class: 'perf-table' }, ...r.slowest.map((x) => h('tr', {}, h('td', {}, x.ms + ' ms'), h('td', {}, x.type), h('td', {}, fmtBytes(x.size)), h('td', { title: x.url }, x.url)))),
+      r.thirdParty.hosts.length ? h('div', { class: 'section-label' }, 'terceros') : null,
+      r.thirdParty.hosts.length ? h('table', { class: 'perf-table' }, ...r.thirdParty.hosts.map((x) => h('tr', {}, h('td', {}, fmtBytes(x.size)), h('td', {}, x.host)))) : null,
+      h('div', { class: 'row', style: { marginTop: '16px' } },
+        h('button', { class: 'btn', onclick: async () => {
+          navigator.clipboard.writeText(await call('perfText', r));
+          toast('Resumen copiado');
+        } }, ic('copy'), 'Copiar resumen'),
+        r.tracePath ? h('button', { class: 'btn', onclick: () => call('showFile', r.tracePath) }, ic('folder'), 'Ver traza') : null));
+  }
+  return panelShell('Rendimiento', acts, ...body);
+}
+
+async function panelMacros() {
+  const list = await call('macros');
+  const t = sel();
+  const stepText = (s) => s.type === 'navigate' ? `abrir ${s.url}` : s.type === 'click' ? `clic en ${s.text ? '«' + s.text + '»' : s.selector}` : s.type === 'type' ? (s.secret ? `contraseña en ${s.selector}` : `escribir «${s.value}»`) : s.type === 'select' ? `elegir ${s.value}` : s.type === 'check' ? (s.checked ? 'marcar ' : 'desmarcar ') + s.selector : s.type === 'press' ? `tecla ${s.key}` : `esperar ${s.ms} ms`;
+  const rows = list.map((m) => {
+    const steps = h('ol', { class: 'steps', hidden: true }, ...m.steps.map((s) => h('li', {}, stepText(s))));
+    return h('div', { class: 'item', style: { flexWrap: 'wrap' } },
+      h('div', { class: 'main' }, h('div', { class: 't' }, m.name), h('div', { class: 's' }, `${m.steps.length} pasos · ${new Date(m.createdAt).toLocaleString('es')}${m.steps.some((s) => s.secret) ? ' · con contraseña' : ''}`)),
+      h('div', { class: 'acts show' },
+        h('button', { class: 'btn primary', disabled: !t || t.private, onclick: async () => {
+          closePanel();
+          toast(`Repitiendo «${m.name}»…`);
+          await call('runMacro', m.id, t.id);
+        } }, ic('play'), 'Repetir aquí'),
+        h('button', { class: 'icon-btn', title: 'Ver pasos', onclick: () => (steps.hidden = !steps.hidden) }, ic('caret')),
+        h('button', { class: 'icon-btn', title: 'Renombrar', onclick: () => {
+          const name = h('input', { type: 'text', value: m.name, maxlength: '80' });
+          dialog({ title: 'Renombrar guion', body: name, actions: [{ label: 'Cancelar' }, { label: 'Guardar', cls: 'primary', onClick: () => call('renameMacro', m.id, name.value) }] });
+        } }, ic('edit')),
+        h('button', { class: 'icon-btn', title: 'Exportar…', onclick: (e) => menu(e.currentTarget, [
+          { label: 'Guion de Kapsula (.json)', icon: 'save', onClick: () => call('exportMacro', m.id, 'json') },
+          { label: 'Prueba de Playwright (.js)', icon: 'code', onClick: () => call('exportMacro', m.id, 'playwright') },
+        ]) }, ic('save')),
+        h('button', { class: 'icon-btn', title: 'Eliminar', onclick: async () => {
+          if (await confirmDialog(`Eliminar «${m.name}»`, 'No se puede deshacer.', 'Eliminar', true)) call('deleteMacro', m.id);
+        } }, ic('delete'))),
+      h('div', { style: { flexBasis: '100%' } }, steps));
+  });
+  const recording = S.tabs.recording;
+  return panelShell('Guiones', [
+    h('button', { class: 'btn', onclick: () => call('importMacro') }, ic('folder'), 'Importar'),
+    recording ? h('button', { class: 'btn danger', onclick: () => stopRecordingDialog() }, 'Detener grabación')
+      : h('button', { class: 'btn primary', disabled: !t || t.private, onclick: () => {
+        closePanel();
+        call('recStart', t.id);
+        toast('Grabando: haz los pasos en la página y pulsa «Detener y guardar»');
+      } }, ic('play'), 'Grabar en esta pestaña'),
+  ], h('p', { class: 'dim' }, 'Un guion repite lo que hiciste: abrir páginas, clics, texto, opciones y Enter. Las contraseñas no se guardan nunca. Los agentes de IA pueden verlos y repetirlos (con tu permiso), y se exportan como prueba de Playwright.'),
+  h('div', { class: 'list' }, rows.length ? rows : h('div', { class: 'empty' }, 'Sin guiones. Pulsa «Grabar en esta pestaña».')));
+}
+
 function render() {
   document.body.classList.toggle('fullscreen-page', !!S.tabs.fullscreen);
+  renderNoteBar();
   renderTabs();
   renderToolbar();
   renderFind();
