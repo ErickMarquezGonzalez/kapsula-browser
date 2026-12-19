@@ -64,7 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nerdx.kapsula.ui.theme.K
-import dev.nerdx.kapsula.ui.theme.Mono
+import dev.nerdx.kapsula.ui.theme.Code
 import dev.nerdx.kapsula.util.UrlUtils
 import dev.nerdx.kapsula.web.BrowserTab
 import dev.nerdx.kapsula.web.ConsoleEntry
@@ -109,7 +109,7 @@ fun DevToolsPanel(
                     Text(
                         p.label,
                         color = if (sel) K.Neon else K.TextDim,
-                        fontFamily = Mono, fontSize = 13.sp,
+                        fontFamily = Code, fontSize = 13.sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.clickable { pane = p }.padding(horizontal = 10.dp, vertical = 10.dp),
                     )
@@ -167,7 +167,7 @@ private fun NetworkPane(tm: TabManager, tab: BrowserTab, onOpenUrl: (String) -> 
             DevInput(query, "Filtrar URL", Modifier.weight(1f))
             Checkbox(
                 checked = dev.preserve, onCheckedChange = { dev.preserve = it },
-                colors = CheckboxDefaults.colors(checkedColor = K.Neon, checkmarkColor = Color.Black, uncheckedColor = K.TextDim),
+                colors = CheckboxDefaults.colors(checkedColor = K.Neon, checkmarkColor = K.OnAccent, uncheckedColor = K.TextDim),
             )
             Text("Conservar", color = K.TextDim, fontSize = 11.sp)
             IconButton(onClick = { dev.clear() }) { Icon(Icons.Filled.DeleteSweep, "Vaciar", tint = K.TextDim) }
@@ -177,8 +177,8 @@ private fun NetworkPane(tm: TabManager, tab: BrowserTab, onOpenUrl: (String) -> 
             NetFilter.entries.forEach { f ->
                 val sel = f == filter
                 Text(
-                    f.label, fontFamily = Mono, fontSize = 11.sp,
-                    color = if (sel) Color.Black else K.TextDim,
+                    f.label, fontFamily = Code, fontSize = 11.sp,
+                    color = if (sel) K.OnAccent else K.TextDim,
                     modifier = Modifier
                         .clip6()
                         .background(if (sel) K.Cyan else K.SurfaceHigh)
@@ -190,7 +190,7 @@ private fun NetworkPane(tm: TabManager, tab: BrowserTab, onOpenUrl: (String) -> 
         val blocked = all.count { it.blocked }
         Text(
             "${shown.size} de ${all.size} peticiones · $blocked bloqueadas" + if (all.isEmpty()) " · recarga la página para registrar todo" else "",
-            color = K.TextDim, fontFamily = Mono, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            color = K.TextDim, fontFamily = Code, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
         )
         val listState = rememberLazyListState()
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -212,12 +212,12 @@ private fun NetRow(e: NetEntry, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(tag, color = color, fontFamily = Mono, fontSize = 11.sp, modifier = Modifier.width(40.dp))
-        Text(e.type, color = K.Cyan, fontFamily = Mono, fontSize = 11.sp, modifier = Modifier.width(52.dp))
+        Text(tag, color = color, fontFamily = Code, fontSize = 11.sp, modifier = Modifier.width(40.dp))
+        Text(e.type, color = K.Cyan, fontFamily = Code, fontSize = 11.sp, modifier = Modifier.width(52.dp))
         Column(Modifier.weight(1f)) {
             val path = runCatching { android.net.Uri.parse(e.url) }.getOrNull()
             val name = path?.lastPathSegment?.takeIf { it.isNotBlank() } ?: (path?.path?.ifBlank { "/" } ?: e.url)
-            Text(name, color = if (e.blocked) K.TextDim else K.Text, fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, color = if (e.blocked) K.TextDim else K.Text, fontFamily = Code, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 (if (e.method != "GET") e.method + " · " else "") + e.host + if (e.thirdParty) " · 3º" else "",
                 color = K.TextDim, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -234,11 +234,11 @@ private fun NetDetail(e: NetEntry, onOpen: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = K.SurfaceHigh,
-        title = { Text("${e.method} · ${e.type}", fontFamily = Mono, color = K.Neon, fontSize = 16.sp) },
+        title = { Text("${e.method} · ${e.type}", fontFamily = Code, color = K.Neon, fontSize = 16.sp) },
         text = {
             SelectionContainer {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(e.url, color = K.Text, fontFamily = Mono, fontSize = 12.sp)
+                    Text(e.url, color = K.Text, fontFamily = Code, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
                     val status = when {
                         e.blocked -> "Bloqueada por Kapsula"
@@ -250,7 +250,7 @@ private fun NetDetail(e: NetEntry, onOpen: () -> Unit, onDismiss: () -> Unit) {
                     KV("Hora", timeFmt.format(Date(e.time)))
                     KV("Origen", if (e.thirdParty) "tercero" else "mismo sitio")
                     Spacer(Modifier.height(8.dp))
-                    Text("Encabezados de la petición", color = K.Cyan, fontFamily = Mono, fontSize = 12.sp)
+                    Text("Encabezados de la petición", color = K.Cyan, fontFamily = Code, fontSize = 12.sp)
                     if (e.headers.isEmpty()) Text("—", color = K.TextDim, fontSize = 12.sp)
                     e.headers.forEach { (k, v) -> KV(k, v) }
                 }
@@ -293,12 +293,12 @@ private fun ConsolePane(tm: TabManager, tab: BrowserTab) {
             items(entries, key = { it.id }) { ConsoleRow(it) }
         }
         Row(Modifier.fillMaxWidth().background(K.SurfaceHigh).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("›", color = K.Neon, fontFamily = Mono, fontSize = 16.sp)
+            Text("›", color = K.Neon, fontFamily = Code, fontSize = 16.sp)
             Spacer(Modifier.width(6.dp))
             BasicTextField(
                 state = input,
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
-                textStyle = TextStyle(color = K.Text, fontFamily = Mono, fontSize = 13.sp),
+                textStyle = TextStyle(color = K.Text, fontFamily = Code, fontSize = 13.sp),
                 cursorBrush = SolidColor(K.Neon),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false, imeAction = ImeAction.Default),
                 modifier = Modifier.weight(1f),
@@ -326,8 +326,8 @@ private fun ConsoleRow(e: ConsoleEntry) {
     SelectionContainer {
         Column(Modifier.fillMaxWidth().background(bg).padding(horizontal = 10.dp, vertical = 3.dp)) {
             Row {
-                Text(prefix, color = color, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.width(16.dp))
-                Text(e.message, color = if (e.level == ConsoleLevel.LOG) K.Text else color, fontFamily = Mono, fontSize = 12.sp)
+                Text(prefix, color = color, fontFamily = Code, fontSize = 12.sp, modifier = Modifier.width(16.dp))
+                Text(e.message, color = if (e.level == ConsoleLevel.LOG) K.Text else color, fontFamily = Code, fontSize = 12.sp)
             }
             if (!e.source.isNullOrBlank()) {
                 Text(
@@ -354,7 +354,7 @@ private fun SourcePane(tm: TabManager, tab: BrowserTab) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (html == null) "Cargando…" else "DOM actual · ${lines.size} líneas" + if ((html?.length ?: 0) > MAX_SOURCE) " (recortado)" else "",
-                color = K.TextDim, fontFamily = Mono, fontSize = 11.sp, modifier = Modifier.weight(1f),
+                color = K.TextDim, fontFamily = Code, fontSize = 11.sp, modifier = Modifier.weight(1f),
             )
             TextButton(onClick = { html?.let { h -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("html", h))) } } }) {
                 Text("Copiar", color = K.Cyan)
@@ -365,8 +365,8 @@ private fun SourcePane(tm: TabManager, tab: BrowserTab) {
             LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(lines) { i, line ->
                     Row(Modifier.padding(horizontal = 6.dp)) {
-                        Text("${i + 1}", color = K.TextDim, fontFamily = Mono, fontSize = 10.sp, modifier = Modifier.width(36.dp))
-                        Text(line.take(MAX_LINE), color = K.Text, fontFamily = Mono, fontSize = 11.sp)
+                        Text("${i + 1}", color = K.TextDim, fontFamily = Code, fontSize = 10.sp, modifier = Modifier.width(36.dp))
+                        Text(line.take(MAX_LINE), color = K.Text, fontFamily = Code, fontSize = 11.sp)
                     }
                 }
             }
@@ -403,12 +403,12 @@ private fun StoragePane(tm: TabManager, tab: BrowserTab) {
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.storageSection(title: String, rows: List<Pair<String, String>>) {
-    item { Text("$title (${rows.size})", color = K.Cyan, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 2.dp)) }
+    item { Text("$title (${rows.size})", color = K.Cyan, fontFamily = Code, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 2.dp)) }
     if (rows.isEmpty()) item { Text("—", color = K.TextDim, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp)) }
     items(rows) { (k, v) ->
         Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
-            Text(k, color = K.Neon, fontFamily = Mono, fontSize = 12.sp)
-            Text(v.take(2000), color = K.Text, fontFamily = Mono, fontSize = 11.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text(k, color = K.Neon, fontFamily = Code, fontSize = 12.sp)
+            Text(v.take(2000), color = K.Text, fontFamily = Code, fontSize = 11.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -439,8 +439,8 @@ private fun InfoPane(tab: BrowserTab, containerLabel: String) {
 @Composable
 private fun KV(k: String, v: String) {
     Row(Modifier.padding(vertical = 2.dp)) {
-        Text(k, color = K.TextDim, fontFamily = Mono, fontSize = 11.sp, modifier = Modifier.width(110.dp))
-        Text(v, color = K.Text, fontFamily = Mono, fontSize = 11.sp)
+        Text(k, color = K.TextDim, fontFamily = Code, fontSize = 11.sp, modifier = Modifier.width(110.dp))
+        Text(v, color = K.Text, fontFamily = Code, fontSize = 11.sp)
     }
 }
 
@@ -454,7 +454,7 @@ private fun DevInput(state: androidx.compose.foundation.text.input.TextFieldStat
         BasicTextField(
             state = state,
             lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = TextStyle(color = K.Text, fontFamily = Mono, fontSize = 12.sp),
+            textStyle = TextStyle(color = K.Text, fontFamily = Code, fontSize = 12.sp),
             cursorBrush = SolidColor(K.Neon),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),

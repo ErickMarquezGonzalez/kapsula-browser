@@ -54,10 +54,15 @@ class ContainerRepository(
     /** Crea los contenedores de ejemplo la primera vez. */
     suspend fun seedDefaultsIfEmpty() {
         if (dao.getAll().isNotEmpty()) return
-        create("Personal", 0xFF00E5FF, "fingerprint")
-        create("Trabajo", 0xFFFFB000, "work")
-        create("Banca", 0xFF39FF14, "money")
-        create("Compras", 0xFFFF2BD6, "cart")
+        create("Personal", 0xFF37ADFF, "fingerprint")
+        create("Trabajo", 0xFFFF9F00, "work")
+        create("Banca", 0xFF51CD00, "money")
+        create("Compras", 0xFFFF4BDA, "cart")
+    }
+
+    /** Cambia los colores neón de versiones anteriores por los de Firefox. */
+    suspend fun migrateLegacyColors(map: Map<Long, Long>) {
+        dao.getAll().forEach { c -> map[c.color]?.let { dao.update(c.copy(color = it)) } }
     }
 }
 

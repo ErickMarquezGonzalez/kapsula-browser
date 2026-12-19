@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
@@ -57,10 +59,22 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            KapsulaTheme {
+            val settings by vm.settings.collectAsState()
+            KapsulaTheme(theme = settings.theme, onDarkChanged = { dark -> applySystemBars(dark) }) {
                 KapsulaRoot(vm)
             }
         }
+    }
+
+    private var barsDark: Boolean? = null
+
+    /** Iconos de la barra de estado y de navegación claros u oscuros según el tema de Kapsula. */
+    private fun applySystemBars(dark: Boolean) {
+        if (barsDark == dark) return
+        barsDark = dark
+        val style = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
     override fun onNewIntent(intent: Intent) {

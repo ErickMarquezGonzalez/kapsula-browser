@@ -93,7 +93,7 @@ fun FireSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.LocalFireDepartment, null, tint = FireOrange, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(10.dp))
-                Text("> limpiar", color = FireOrange, fontFamily = Mono, fontSize = 18.sp)
+                Text("Limpiar datos", color = K.Text, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 Spacer(Modifier.width(10.dp))
                 ContainerChip(look)
             }

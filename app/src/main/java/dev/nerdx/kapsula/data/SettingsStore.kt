@@ -38,6 +38,20 @@ data class Settings(
     val offerAppLinks: Boolean = true,
     val appLinkIgnoredSites: Set<String> = emptySet(),
     val popupAllowedSites: Set<String> = emptySet(),
+    /** "system", "light" o "dark". */
+    val theme: String = "system",
+    val userScripts: Boolean = true,
+    /** Sitios (dominio base) que siempre se abren en versión de escritorio. */
+    val desktopSites: Set<String> = emptySet(),
+    /** Proxy para toda la app (Android no permite uno por contenedor). */
+    val proxyEnabled: Boolean = false,
+    val proxyUrl: String = "",
+    val proxyBypass: String = "",
+    val proxyUser: String = "",
+    val proxyPass: String = "",
+    /** Espacios: JSON con [{id,name,color,containerId}] y el espacio activo. */
+    val spacesJson: String = "",
+    val activeSpace: String = "principal",
 ) {
     val searchTemplate: String
         get() = if (searchEngine == SearchEngine.CUSTOM && customSearchTemplate.contains("%s"))
@@ -64,6 +78,17 @@ class SettingsStore(private val context: Context) {
         val offerAppLinks = booleanPreferencesKey("offer_app_links")
         val appLinkIgnored = stringSetPreferencesKey("app_link_ignored_sites")
         val popupAllowed = stringSetPreferencesKey("popup_allowed_sites")
+        val theme = stringPreferencesKey("theme")
+        val userScripts = booleanPreferencesKey("user_scripts")
+        val desktopSites = stringSetPreferencesKey("desktop_sites")
+        val proxyEnabled = booleanPreferencesKey("proxy_enabled")
+        val proxyUrl = stringPreferencesKey("proxy_url")
+        val proxyBypass = stringPreferencesKey("proxy_bypass")
+        val proxyUser = stringPreferencesKey("proxy_user")
+        val proxyPass = stringPreferencesKey("proxy_pass")
+        val spaces = stringPreferencesKey("spaces")
+        val activeSpace = stringPreferencesKey("active_space")
+        val palette15 = booleanPreferencesKey("palette_15")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -85,7 +110,40 @@ class SettingsStore(private val context: Context) {
         offerAppLinks = this[Keys.offerAppLinks] ?: true,
         appLinkIgnoredSites = this[Keys.appLinkIgnored] ?: emptySet(),
         popupAllowedSites = this[Keys.popupAllowed] ?: emptySet(),
+        theme = this[Keys.theme] ?: "system",
+        userScripts = this[Keys.userScripts] ?: true,
+        desktopSites = this[Keys.desktopSites] ?: emptySet(),
+        proxyEnabled = this[Keys.proxyEnabled] ?: false,
+        proxyUrl = this[Keys.proxyUrl] ?: "",
+        proxyBypass = this[Keys.proxyBypass] ?: "",
+        proxyUser = this[Keys.proxyUser] ?: "",
+        proxyPass = this[Keys.proxyPass] ?: "",
+        spacesJson = this[Keys.spaces] ?: "",
+        activeSpace = this[Keys.activeSpace] ?: "principal",
     )
+
+    suspend fun setTheme(theme: String) = context.dataStore.edit { it[Keys.theme] = theme }
+    suspend fun setUserScripts(enabled: Boolean) = context.dataStore.edit { it[Keys.userScripts] = enabled }
+    suspend fun setDesktopSite(site: String, on: Boolean) = context.dataStore.edit {
+        val cur = it[Keys.desktopSites] ?: emptySet()
+        it[Keys.desktopSites] = if (on) cur + site else cur - site
+    }
+    suspend fun setProxy(enabled: Boolean, url: String, bypass: String, user: String, pass: String) = context.dataStore.edit {
+        it[Keys.proxyEnabled] = enabled
+        it[Keys.proxyUrl] = url.trim()
+        it[Keys.proxyBypass] = bypass.trim()
+        it[Keys.proxyUser] = user
+        it[Keys.proxyPass] = pass
+    }
+    suspend fun setSpaces(json: String) = context.dataStore.edit { it[Keys.spaces] = json }
+    suspend fun setActiveSpace(id: String) = context.dataStore.edit { it[Keys.activeSpace] = id }
+
+    /** Devuelve true solo la primera vez (migración de colores neón a los de Firefox en 1.5). */
+    suspend fun markPaletteMigrated(): Boolean {
+        var first = false
+        context.dataStore.edit { if (it[Keys.palette15] != true) { first = true; it[Keys.palette15] = true } }
+        return first
+    }
 
     suspend fun setSearchEngine(engine: SearchEngine) = context.dataStore.edit { it[Keys.engine] = engine.name }
     suspend fun setCustomSearch(template: String) = context.dataStore.edit { it[Keys.custom] = template.trim() }

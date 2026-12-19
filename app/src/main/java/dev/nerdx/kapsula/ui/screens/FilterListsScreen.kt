@@ -103,7 +103,7 @@ fun FilterListsScreen(vm: BrowserViewModel, onBack: () -> Unit) {
                             }
                         },
                         enabled = !status.working,
-                        colors = ButtonDefaults.buttonColors(containerColor = K.Neon, contentColor = Color.Black),
+                        colors = ButtonDefaults.buttonColors(containerColor = K.Neon, contentColor = K.OnAccent),
                     ) {
                         Icon(Icons.Filled.Refresh, null)
                         Spacer(Modifier.width(8.dp))
@@ -206,7 +206,7 @@ private fun FilterListRow(
         if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Eliminar", tint = K.Red) }
         Switch(
             checked = list.enabled, onCheckedChange = onToggle,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = K.Neon),
+            colors = SwitchDefaults.colors(checkedThumbColor = K.OnAccent, checkedTrackColor = K.Neon),
         )
     }
 }

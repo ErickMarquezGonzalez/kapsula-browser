@@ -96,6 +96,17 @@ fun SettingsScreen(vm: BrowserViewModel, onBack: () -> Unit) {
 
     Scaffold(modifier = Modifier.systemBarsPadding(), containerColor = K.Bg, topBar = { KTopBar("ajustes", onBack) }) { p ->
         Column(Modifier.fillMaxSize().padding(p).verticalScroll(rememberScrollState())) {
+            SectionLabel("apariencia")
+            listOf("system" to "Como el sistema", "light" to "Claro", "dark" to "Oscuro").forEach { (key, label) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { scope.launch { store.setTheme(key) } }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = s.theme == key, onClick = { scope.launch { store.setTheme(key) } })
+                    Text(label, color = K.Text)
+                }
+            }
+
             SectionLabel("navegador predeterminado")
             SettingRow(
                 "Usar Kapsula como navegador predeterminado",
@@ -188,7 +199,7 @@ fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enabled: Boole
         Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked, onCheckedChange = onChange, enabled = enabled,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = K.Neon),
+            colors = SwitchDefaults.colors(checkedThumbColor = K.OnAccent, checkedTrackColor = K.Neon),
         )
     }
 }

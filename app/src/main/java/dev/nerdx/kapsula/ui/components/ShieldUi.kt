@@ -86,7 +86,7 @@ fun ShieldPanel(
                 Icon(if (state == ShieldState.On) Icons.Filled.Shield else Icons.Filled.RemoveModerator, null, tint = color, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("> escudo", color = color, fontFamily = Mono, fontSize = 16.sp)
+                    Text("Protección de rastreo", color = K.Text, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                     Text(site, color = K.Text, fontFamily = Mono, fontSize = 14.sp)
                 }
             }
@@ -112,7 +112,7 @@ fun ShieldPanel(
                     checked = state == ShieldState.On,
                     onCheckedChange = { onToggleSite(it) },
                     enabled = state != ShieldState.OffGlobal,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = K.Neon),
+                    colors = SwitchDefaults.colors(checkedThumbColor = K.OnAccent, checkedTrackColor = K.Neon),
                 )
             }
             Spacer(Modifier.height(8.dp))

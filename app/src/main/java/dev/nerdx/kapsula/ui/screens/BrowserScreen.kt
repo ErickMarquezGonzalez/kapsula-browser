@@ -208,11 +208,11 @@ fun BrowserScreen(vm: BrowserViewModel) {
         if (tm.tabs.size > 1) tab?.let { tm.close(it.id) } else tm.goHome()
     }
 
-    Box(Modifier.fillMaxSize().background(K.Bg)) {
+    Box(Modifier.fillMaxSize().background(K.Frame)) {
         Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             // ------------------------------------------------ barra superior
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().background(K.Frame).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.clip(RoundedCornerShape(50)).clickable { picker = Picker.Reopen }.padding(4.dp)) {
@@ -238,9 +238,9 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 }
             }
             // ------------------------------------------------ progreso
-            Box(Modifier.fillMaxWidth().height(2.dp).background(look.color.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(if (tab != null && (tab.isPrivate || tab.containerId != null)) look.color.copy(alpha = 0.6f) else K.Line)) {
                 if (tab != null && tab.loading && tab.progress < 100) {
-                    Box(Modifier.fillMaxWidth(tab.progress / 100f).height(2.dp).background(look.color))
+                    Box(Modifier.fillMaxWidth(tab.progress / 100f).height(2.dp).background(K.Accent))
                 }
             }
             if (addressFocused && tab != null && tab.url.startsWith("http")) {
@@ -558,7 +558,7 @@ private fun FindBar(vm: BrowserViewModel, tab: BrowserTab) {
         BasicTextField(
             state = state,
             lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = TextStyle(color = K.Text, fontSize = 14.sp, fontFamily = Mono),
+            textStyle = TextStyle(color = K.Text, fontSize = 15.sp),
             cursorBrush = SolidColor(K.Cyan),
             onKeyboardAction = { tm.findNext(tab, true) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -588,16 +588,16 @@ private fun AddressField(
     Box(
         modifier
             .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(K.SurfaceHigh)
-            .border(1.dp, if (focused) accent else K.Line, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) K.Surface else K.Field.let { if (K.dark) it else K.Surface })
+            .border(if (focused) 2.dp else 0.dp, if (focused) K.Accent else Color.Transparent, RoundedCornerShape(8.dp))
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicTextField(
             state = value,
             lineLimits = TextFieldLineLimits.SingleLine,
-            textStyle = TextStyle(color = K.Text, fontSize = 14.sp, fontFamily = Mono),
+            textStyle = TextStyle(color = K.Text, fontSize = 15.sp),
             cursorBrush = SolidColor(accent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
             onKeyboardAction = { onSubmit() },
@@ -610,7 +610,7 @@ private fun AddressField(
                     if (!focused) Row(verticalAlignment = Alignment.CenterVertically) {
                         val url = tab?.url.orEmpty()
                         if (url.startsWith("https://")) {
-                            Icon(Icons.Filled.Lock, "Segura", tint = K.Neon, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Filled.Lock, "Segura", tint = K.TextDim, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(6.dp))
                         } else if (url.isNotEmpty()) {
                             Icon(Icons.Filled.Public, null, tint = K.Amber, modifier = Modifier.size(14.dp))
@@ -633,10 +633,10 @@ private fun AddressActions(url: String, onCopy: () -> Unit, onShare: () -> Unit,
     Column(Modifier.fillMaxWidth().background(K.Surface).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Text(url, color = K.TextDim, fontFamily = Mono, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Copiar", color = K.Text, fontSize = 13.sp) }
-            TextButton(onClick = onShare) { Icon(Icons.Filled.Share, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Compartir", color = K.Text, fontSize = 13.sp) }
-            TextButton(onClick = onEdit) { Icon(Icons.Filled.Edit, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Editar", color = K.Text, fontSize = 13.sp) }
-            TextButton(onClick = onPasteGo) { Icon(Icons.Filled.ContentPaste, null, tint = K.Cyan, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Pegar e ir", color = K.Text, fontSize = 13.sp) }
+            TextButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, null, tint = K.TextDim, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Copiar", color = K.Text, fontSize = 13.sp) }
+            TextButton(onClick = onShare) { Icon(Icons.Filled.Share, null, tint = K.TextDim, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Compartir", color = K.Text, fontSize = 13.sp) }
+            TextButton(onClick = onEdit) { Icon(Icons.Filled.Edit, null, tint = K.TextDim, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Editar", color = K.Text, fontSize = 13.sp) }
+            TextButton(onClick = onPasteGo) { Icon(Icons.Filled.ContentPaste, null, tint = K.TextDim, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Pegar e ir", color = K.Text, fontSize = 13.sp) }
         }
     }
 }
@@ -680,7 +680,7 @@ private fun SuggestionRow(icon: ImageVector, title: String, subtitle: String, on
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = K.Cyan, modifier = Modifier.size(18.dp))
+        Icon(icon, null, tint = K.TextDim, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(14.dp))
         Column {
             Text(title, color = K.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
@@ -703,7 +703,7 @@ private fun TabStrip(
     val selIndex = tabs.indexOfFirst { it.id == selectedId }
     LaunchedEffect(selIndex, tabs.size) { if (selIndex >= 0) state.animateScrollToItem(selIndex) }
     Row(
-        Modifier.fillMaxWidth().background(K.Surface).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().background(K.Frame).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LazyRow(
@@ -720,12 +720,11 @@ private fun TabStrip(
                         .height(34.dp)
                         .widthIn(max = 168.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) look.color.copy(alpha = 0.14f) else K.SurfaceHigh)
-                        .border(1.dp, if (selected) look.color else K.Line, RoundedCornerShape(8.dp))
+                        .background(if (selected) K.Surface else Color.Transparent)
                         .clickable { onSelect(t.id) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.width(4.dp).fillMaxHeightCompat().background(look.color))
+                    Box(Modifier.width(3.dp).fillMaxHeightCompat().background(if (t.isPrivate || t.containerId != null) look.color else Color.Transparent))
                     Spacer(Modifier.width(6.dp))
                     Icon(look.icon, null, tint = look.color, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(5.dp))
@@ -740,7 +739,7 @@ private fun TabStrip(
                 }
             }
         }
-        IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "Nueva pestaña", tint = K.Neon) }
+        IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "Nueva pestaña", tint = K.Text) }
     }
 }
 
@@ -765,23 +764,23 @@ private fun BottomBar(
     menu: @Composable () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().background(K.Surface).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().background(K.Frame).padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack, enabled = canBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = if (canBack) K.Text else K.Line)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = if (canBack) K.Text else K.TextDim.copy(alpha = 0.4f))
         }
         IconButton(onClick = onForward, enabled = canForward) {
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, "Adelante", tint = if (canForward) K.Text else K.Line)
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, "Adelante", tint = if (canForward) K.Text else K.TextDim.copy(alpha = 0.4f))
         }
         IconButton(onClick = onHome) { Icon(Icons.Filled.Home, "Inicio", tint = K.Text) }
         IconButton(onClick = onTabs) {
             Box(
-                Modifier.size(24.dp).border(1.5.dp, K.Neon, RoundedCornerShape(5.dp)),
+                Modifier.size(22.dp).border(1.8.dp, K.Text, RoundedCornerShape(5.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(if (tabCount > 99) ":D" else "$tabCount", color = K.Neon, fontSize = 11.sp, fontFamily = Mono)
+                Text(if (tabCount > 99) "∞" else "$tabCount", color = K.Text, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             }
         }
         Box {
@@ -807,7 +806,7 @@ private fun BrowserMenu(
     val hasPage = tab != null && !tab.isBlank
     val bookmarked by (if (hasPage) vm.isBookmarked(tab.url) else kotlinx.coroutines.flow.flowOf(false))
         .collectAsState(initial = false)
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = K.SurfaceHigh) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = K.Surface) {
         MenuItem("Nueva pestaña en…", Icons.Filled.Add) { onDismiss(); onNewTabIn() }
         if (tm.containersSupported) {
             MenuItem("Nueva pestaña privada", Icons.Filled.VisibilityOff) { onDismiss(); tm.openTab(private = true) }
@@ -866,19 +865,26 @@ private fun StartPage(
     onPickContainer: () -> Unit,
 ) {
     val bookmarks by vm.graph.bookmarks.bookmarks.collectAsStateWithLifecycle(initialValue = emptyList())
-    val blink = rememberInfiniteTransition(label = "cursor")
-    val alpha by blink.animateFloat(1f, 0f, infiniteRepeatable(tween(530), RepeatMode.Reverse), label = "a")
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().background(K.Bg).verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(40.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("> KAPSULA", fontFamily = Mono, color = K.Neon, fontSize = 34.sp)
-            Text("_", fontFamily = Mono, color = K.Neon.copy(alpha = alpha), fontSize = 34.sp)
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(dev.nerdx.kapsula.R.drawable.ic_logo), null, Modifier.size(48.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("Kapsula", color = K.Text, fontSize = 32.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
-        Text("navegador con contenedores", fontFamily = Mono, color = K.TextDim, fontSize = 12.sp)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            when {
+                tab?.isPrivate == true -> "Pestaña privada"
+                tab?.containerId != null -> "Esta pestaña está en el contenedor ${look.name}"
+                else -> "Esta pestaña no está en ningún contenedor"
+            },
+            color = K.TextDim, fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(16.dp))
         Row(
             Modifier.clip(RoundedCornerShape(50)).clickable(enabled = tab != null && vm.tabs.containersSupported) { onPickContainer() },
             verticalAlignment = Alignment.CenterVertically,
@@ -889,30 +895,29 @@ private fun StartPage(
             Spacer(Modifier.height(16.dp))
             Text(
                 "Pestaña privada: no guarda historial y sus cookies se borran al cerrar la última pestaña privada.",
-                color = K.Private, fontSize = 12.sp, fontFamily = Mono,
+                color = K.Private, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
         if (bookmarks.isNotEmpty()) {
             Spacer(Modifier.height(32.dp))
-            Text("// favoritos", color = K.Cyan, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
+            Text("Favoritos", color = K.Text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 bookmarks.take(12).forEach { b ->
                     Column(
                         Modifier
                             .width(96.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(K.SurfaceHigh)
-                            .border(1.dp, K.Line, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(K.Surface)
                             .clickable { onOpen(b.url) }
                             .padding(10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.size(32.dp).background(K.Bg, RoundedCornerShape(8.dp)).border(1.dp, K.Neon.copy(alpha = 0.5f), RoundedCornerShape(8.dp)),
+                            Modifier.size(36.dp).background(K.Accent.copy(alpha = 0.12f), RoundedCornerShape(50)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(UrlUtils.displayHost(b.url).take(1).uppercase(), color = K.Neon, fontFamily = Mono)
+                            Text(UrlUtils.displayHost(b.url).take(1).uppercase(), color = K.Accent, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(b.title, color = K.Text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -922,7 +927,7 @@ private fun StartPage(
         }
         if (vm.tabs.containersSupported && containers.isNotEmpty()) {
             Spacer(Modifier.height(28.dp))
-            Text("// abrir en contenedor", color = K.Cyan, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.fillMaxWidth())
+            Text("Abrir una pestaña en", color = K.Text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             val map = containers.associateBy { it.id }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -952,7 +957,7 @@ private fun TabsOverview(
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = K.Surface) {
         Column(Modifier.navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("> pestañas [${tabs.size}]", fontFamily = Mono, color = K.Neon, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text("Pestañas (${tabs.size})", color = K.Text, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { confirmCloseAll = true }) { Text("Cerrar todas", color = K.Red) }
                 IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "Nueva", tint = K.Neon) }
             }
@@ -977,14 +982,14 @@ private fun TabsOverview(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) look.color.copy(alpha = 0.12f) else K.SurfaceHigh)
-                            .border(1.dp, if (selected) look.color else K.Line, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) K.Accent.copy(alpha = 0.10f) else K.Bg)
+                            .border(if (selected) 2.dp else 0.dp, if (selected) K.Accent else Color.Transparent, RoundedCornerShape(8.dp))
                             .clickable { onSelect(t.id) }
                             .padding(start = 0.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(Modifier.width(5.dp).height(56.dp).background(look.color))
+                        Box(Modifier.width(4.dp).height(56.dp).background(if (t.isPrivate || t.containerId != null) look.color else Color.Transparent))
                         Spacer(Modifier.width(10.dp))
                         ContainerBadge(look, size = 26.dp)
                         Spacer(Modifier.width(10.dp))

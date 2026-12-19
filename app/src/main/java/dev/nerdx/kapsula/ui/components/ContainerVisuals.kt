@@ -51,15 +51,23 @@ object ContainerVisuals {
     )
 
     val colors: List<Long> = listOf(
-        0xFF00E5FF, 0xFF39FF14, 0xFFFFB000, 0xFFFF2BD6, 0xFFFF3B5C,
-        0xFF7C4DFF, 0xFF2979FF, 0xFFFFEA00, 0xFFFF6D00, 0xFF1DE9B6,
+        // Colores de contenedor de Firefox: azul, turquesa, verde, amarillo, naranja, rojo, rosa, morado…
+        0xFF37ADFF, 0xFF00C79A, 0xFF51CD00, 0xFFFFCB00, 0xFFFF9F00,
+        0xFFFF613D, 0xFFFF4BDA, 0xFFAF51F5, 0xFF0061E0, 0xFF8F8F9D,
     )
 
     fun icon(key: String): ImageVector = icons.firstOrNull { it.first == key }?.second ?: Icons.Filled.Circle
 
     val noContainerIcon: ImageVector = Icons.Filled.Block
     val privateIcon: ImageVector = Icons.Filled.VisibilityOff
-    val NoContainerColor = Color(0xFF55636A)
+    val NoContainerColor = Color(0xFF8F8F9D)
+
+    /** Colores neón de las versiones ≤ 1.4 → su equivalente de Firefox (migración única al iniciar). */
+    val legacyColors: Map<Long, Long> = mapOf(
+        0xFF00E5FF to 0xFF37ADFF, 0xFF39FF14 to 0xFF51CD00, 0xFFFFB000 to 0xFFFF9F00, 0xFFFF2BD6 to 0xFFFF4BDA,
+        0xFFFF3B5C to 0xFFFF613D, 0xFF7C4DFF to 0xFFAF51F5, 0xFF2979FF to 0xFF0061E0, 0xFFFFEA00 to 0xFFFFCB00,
+        0xFFFF6D00 to 0xFFFF9F00, 0xFF1DE9B6 to 0xFF00C79A,
+    )
 
     data class Look(val name: String, val color: Color, val icon: ImageVector)
 

@@ -1,5 +1,5 @@
 <resources>
-    <color name="kapsula_bg">#FF07090A</color>
-    <color name="kapsula_neon">#FF39FF14</color>
-    <color name="ic_launcher_background">#FF07090A</color>
+    <color name="kapsula_bg">#FFF9F9FB</color>
+    <color name="kapsula_accent">#FF0061E0</color>
+    <color name="ic_launcher_background">#FF2E8CFF</color>
 </resources>

@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,13 +36,13 @@ import dev.nerdx.kapsula.ui.theme.Mono
 fun KTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     TopAppBar(
         title = {
-            Text("> $title", fontFamily = Mono, color = K.Neon, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title.replaceFirstChar { it.uppercase() }, color = K.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = K.Text) }
         },
         actions = { actions() },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = K.Bg),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = K.Bg, titleContentColor = K.Text, actionIconContentColor = K.Text),
     )
 }
 
@@ -50,8 +51,7 @@ fun ContainerBadge(look: ContainerVisuals.Look, modifier: Modifier = Modifier, s
     Box(
         modifier
             .size(size)
-            .background(look.color.copy(alpha = 0.16f), CircleShape)
-            .border(1.5.dp, look.color, CircleShape),
+            .background(look.color.copy(alpha = 0.18f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(look.icon, look.name, tint = look.color, modifier = Modifier.size(size * 0.58f))
@@ -62,21 +62,22 @@ fun ContainerBadge(look: ContainerVisuals.Look, modifier: Modifier = Modifier, s
 fun ContainerChip(look: ContainerVisuals.Look, modifier: Modifier = Modifier) {
     Row(
         modifier
-            .border(1.dp, look.color.copy(alpha = 0.7f), RoundedCornerShape(50))
+            .background(look.color.copy(alpha = 0.14f), RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
     ) {
         Icon(look.icon, null, tint = look.color, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(4.dp))
-        Text(look.name, color = look.color, fontSize = 11.sp, fontFamily = Mono, maxLines = 1)
+        Text(look.name, color = K.Text, fontSize = 11.sp, maxLines = 1)
     }
 }
 
 @Composable
-fun SectionLabel(text: String, color: Color = K.Cyan) {
+fun SectionLabel(text: String, color: Color = K.TextDim) {
     Text(
-        "// $text", color = color, fontFamily = Mono, fontSize = 12.sp,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
+        text.replaceFirstChar { it.uppercase() }, color = if (color == K.Cyan) K.Accent else color,
+        fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp),
     )
 }

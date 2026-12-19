@@ -123,7 +123,7 @@ fun ContainersScreen(vm: BrowserViewModel, onBack: () -> Unit) {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { creating = true },
-                containerColor = K.Neon, contentColor = Color.Black,
+                containerColor = K.Neon, contentColor = K.OnAccent,
                 icon = { Icon(Icons.Filled.Add, null) },
                 text = { Text("Nuevo", fontFamily = Mono) },
             )

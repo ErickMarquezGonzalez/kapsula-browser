@@ -37,6 +37,7 @@ class BrowserViewModel(val graph: AppGraph) : ViewModel() {
     init {
         viewModelScope.launch {
             if (graph.settings.markSeededFirstTime() && graph.profiles.supported) graph.containers.seedDefaultsIfEmpty()
+            if (graph.settings.markPaletteMigrated()) graph.containers.migrateLegacyColors(dev.nerdx.kapsula.ui.components.ContainerVisuals.legacyColors)
             val ids = graph.containers.getAll().map { it.id }.toSet()
             graph.profiles.cleanupOrphans(ids)
             tabs.restore(ids)

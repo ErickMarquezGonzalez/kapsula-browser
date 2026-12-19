@@ -59,7 +59,7 @@ fun RulesScreen(vm: BrowserViewModel, onBack: () -> Unit) {
         topBar = { KTopBar("reglas por dominio", onBack) },
         floatingActionButton = {
             if (containers.isNotEmpty()) ExtendedFloatingActionButton(
-                onClick = { adding = true }, containerColor = K.Neon, contentColor = Color.Black,
+                onClick = { adding = true }, containerColor = K.Neon, contentColor = K.OnAccent,
                 icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Regla", fontFamily = Mono) },
             )
         },
