@@ -206,7 +206,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
     BackHandler(enabled = !addressFocused && (tm.customView != null || tab?.canGoBack == true)) { tm.goBack() }
     BackHandler(enabled = !addressFocused && tm.customView == null && tab?.canGoBack != true && tab != null && !tab.isBlank) {
         // Sin historial atrás: si la pestaña fue abierta desde otra, ciérrala; si no, vuelve al inicio.
-        if (tm.tabs.size > 1) tab?.let { tm.close(it.id) } else tm.goHome()
+        if (tm.visibleTabs.size > 1) tab?.let { tm.close(it.id) } else tm.goHome()
     }
 
     Box(Modifier.fillMaxSize().background(K.Frame)) {
@@ -292,7 +292,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
             tm.blockedPopup?.let { bp -> BlockedPopupBar(vm, bp) }
             if (!addressFocused) {
                 TabStrip(
-                    tabs = tm.tabs,
+                    tabs = tm.visibleTabs,
                     selectedId = tm.selectedId,
                     containerMap = containerMap,
                     onSelect = { tm.select(it) },
@@ -302,7 +302,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 BottomBar(
                     canBack = tab?.canGoBack == true || tm.customView != null,
                     canForward = tab?.canGoForward == true,
-                    tabCount = tm.tabs.size,
+                    tabCount = tm.visibleTabs.size,
                     onBack = { tm.goBack() },
                     onForward = { tm.goForward() },
                     onHome = { tm.goHome() },
@@ -405,7 +405,9 @@ fun BrowserScreen(vm: BrowserViewModel) {
 
     if (showOverview) {
         TabsOverview(
-            tabs = tm.tabs, selectedId = tm.selectedId, containerMap = containerMap,
+            tabs = tm.visibleTabs, selectedId = tm.selectedId, containerMap = containerMap,
+            header = { SpacesRow(vm) },
+            onSearch = { showOverview = false; vm.screen = Screen.Search },
             onSelect = { tm.select(it); showOverview = false },
             onClose = { tm.close(it) },
             onCloseAll = { tm.closeAll(); showOverview = false },
@@ -852,6 +854,7 @@ private fun BrowserMenu(
         MenuItem("Favoritos", Icons.Filled.Bookmark) { onDismiss(); vm.screen = Screen.Bookmarks }
         MenuItem("Historial", Icons.Filled.History) { onDismiss(); vm.screen = Screen.History }
         MenuItem("Descargas", Icons.Filled.Download) { onDismiss(); vm.screen = Screen.Downloads }
+        MenuItem("Buscar pestañas, favoritos e historial", Icons.Filled.Search) { onDismiss(); vm.screen = Screen.Search }
         MenuItem("Scripts de usuario", Icons.Filled.DataObject) { onDismiss(); vm.screen = Screen.Scripts }
         if (tm.containersSupported) {
             MenuItem("Contenedores", Icons.Filled.Inventory2) { onDismiss(); vm.screen = Screen.Containers }
@@ -963,6 +966,8 @@ private fun TabsOverview(
     tabs: List<BrowserTab>,
     selectedId: String?,
     containerMap: Map<String, ContainerEntity>,
+    header: @Composable () -> Unit,
+    onSearch: () -> Unit,
     onSelect: (String) -> Unit,
     onClose: (String) -> Unit,
     onCloseAll: () -> Unit,
@@ -974,9 +979,11 @@ private fun TabsOverview(
         Column(Modifier.navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Pestañas (${tabs.size})", color = K.Text, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, "Buscar", tint = K.Text) }
                 TextButton(onClick = { confirmCloseAll = true }) { Text("Cerrar todas", color = K.Red) }
                 IconButton(onClick = onNew) { Icon(Icons.Filled.Add, "Nueva", tint = K.Neon) }
             }
+            header()
             LazyColumn(Modifier.heightIn(max = 520.dp)) {
                 itemsIndexed(tabs, key = { _, t -> t.id }) { _, t ->
                     val look = ContainerVisuals.look(t.containerId, t.isPrivate, containerMap)
@@ -1028,7 +1035,7 @@ private fun TabsOverview(
     if (confirmCloseAll) {
         AlertDialog(
             onDismissRequest = { confirmCloseAll = false },
-            title = { Text("¿Cerrar todas las pestañas?", fontFamily = Mono) },
+            title = { Text("¿Cerrar todas las pestañas de este espacio?", fontFamily = Mono) },
             confirmButton = { TextButton(onClick = { confirmCloseAll = false; onCloseAll() }) { Text("Cerrar", color = K.Red) } },
             dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Cancelar") } },
             containerColor = K.SurfaceHigh,

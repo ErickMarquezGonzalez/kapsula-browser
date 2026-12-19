@@ -57,5 +57,6 @@ private fun SecondaryScreen(vm: BrowserViewModel) {
         Screen.FilterLists -> dev.nerdx.kapsula.ui.screens.FilterListsScreen(vm) { vm.screen = Screen.Settings }
         Screen.ShieldSites -> dev.nerdx.kapsula.ui.screens.ShieldSitesScreen(vm) { vm.screen = Screen.Settings }
         Screen.Scripts -> dev.nerdx.kapsula.ui.screens.ScriptsScreen(vm, back)
+        Screen.Search -> dev.nerdx.kapsula.ui.screens.SearchScreen(vm, back)
     }
 }

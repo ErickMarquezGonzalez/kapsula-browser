@@ -84,6 +84,9 @@ interface RequestFilter {
  */
 private const val EVAL_BLOCKED = "__kapsula_eval_blocked__"
 
+/** Valor por defecto de openTab: usar el contenedor por defecto del espacio activo. */
+const val SPACE_DEFAULT = "\u0000space"
+
 class TabManager(
     private val app: Application,
     private val scope: CoroutineScope,
@@ -101,6 +104,33 @@ class TabManager(
     var selectedId by mutableStateOf<String?>(null)
         private set
     val selected: BrowserTab? get() = tabs.firstOrNull { it.id == selectedId }
+
+    /** Espacios (grupos de pestañas). La barra y el selector solo muestran las del espacio activo. */
+    var spaces by mutableStateOf(listOf(Spaces.DEFAULT))
+        private set
+    var activeSpace by mutableStateOf(Spaces.DEFAULT_ID)
+        private set
+
+    fun spaceOf(tab: BrowserTab): String = tab.spaceId?.takeIf { id -> spaces.any { it.id == id } } ?: Spaces.DEFAULT_ID
+    val visibleTabs: List<BrowserTab> get() = tabs.filter { spaceOf(it) == activeSpace }
+
+    /** Cambia de espacio y selecciona su última pestaña usada (o abre una). */
+    fun switchSpace(id: String) {
+        if (spaces.none { it.id == id }) return
+        activeSpace = id
+        scope.launch { settingsStore.setActiveSpace(id) }
+        val target = visibleTabs.maxByOrNull { it.lastActive }
+        if (target != null) select(target.id) else openTab()
+    }
+
+    fun saveSpaces(list: List<Space>) {
+        val fixed = Spaces.parse(Spaces.encode(list))
+        // Las pestañas de un espacio eliminado pasan al principal.
+        tabs.filter { t -> t.spaceId != null && fixed.none { it.id == t.spaceId } }.forEach { it.spaceId = null }
+        spaces = fixed
+        scope.launch { settingsStore.setSpaces(Spaces.encode(fixed)) }
+        if (fixed.none { it.id == activeSpace }) switchSpace(Spaces.DEFAULT_ID)
+    }
 
     var linkMenu by mutableStateOf<LinkMenuRequest?>(null)
     var blockedPopup by mutableStateOf<BlockedPopup?>(null)
@@ -140,6 +170,7 @@ class TabManager(
             settingsStore.settings.collect { s ->
                 val old = settings
                 settings = s
+                if (s.spacesJson != old.spacesJson || spaces.size == 1) spaces = Spaces.parse(s.spacesJson)
                 if (s.remoteDebugging != remoteDebugApplied) {
                     remoteDebugApplied = s.remoteDebugging
                     runCatching { WebView.setWebContentsDebuggingEnabled(s.remoteDebugging) }
@@ -188,16 +219,19 @@ class TabManager(
         val s = settingsStore.current()
         settings = s
         val saved = if (s.restoreTabs) tabRepo.load() else emptyList()
+        spaces = Spaces.parse(s.spacesJson)
+        activeSpace = s.activeSpace.takeIf { id -> spaces.any { it.id == id } } ?: Spaces.DEFAULT_ID
         for (t in saved) {
             val container = t.containerId?.takeIf { it in validContainers && profiles.supported }
-            tabs += BrowserTab(t.id, container, false, t.url, t.title)
+            tabs += BrowserTab(t.id, container, false, t.url, t.title).also { it.spaceId = t.spaceId }
         }
-        val sel = saved.firstOrNull { it.selected }?.id ?: tabs.lastOrNull()?.id
+        val sel = saved.firstOrNull { it.selected }?.id?.takeIf { id -> visibleTabs.any { it.id == id } }
+            ?: visibleTabs.lastOrNull()?.id
         restored = true
         if (sel != null) select(sel) else openTab()
         scope.launch {
             snapshotFlow {
-                tabs.filter { !it.isPrivate && containerMap[it.containerId]?.temporary != true }.map { SavedTab(it.id, it.url, it.title, it.containerId, it.id == selectedId) }
+                tabs.filter { !it.isPrivate && containerMap[it.containerId]?.temporary != true }.map { SavedTab(it.id, it.url, it.title, it.containerId, it.id == selectedId, it.spaceId) }
             }.distinctUntilChanged().debounce(600).collect { tabRepo.save(it) }
         }
     }
@@ -215,16 +249,21 @@ class TabManager(
      */
     fun openTab(
         url: String = "",
-        containerId: String? = null,
+        containerId: String? = SPACE_DEFAULT,
         private: Boolean = false,
         select: Boolean = true,
         applyRules: Boolean = true,
         after: BrowserTab? = null,
     ): BrowserTab {
         val isPrivate = private && profiles.supported
-        var container = if (isPrivate || !profiles.supported) null else containerId
+        val space = after?.let { spaceOf(it) } ?: activeSpace
+        val requested = if (containerId == SPACE_DEFAULT) {
+            spaces.firstOrNull { it.id == space }?.containerId?.takeIf { it in containerMap }
+        } else containerId
+        var container = if (isPrivate || !profiles.supported) null else requested
         if (!isPrivate && applyRules && url.isNotBlank()) ruleContainerFor(url)?.let { container = it }
         val tab = BrowserTab(UUID.randomUUID().toString(), container, isPrivate, url, "")
+        tab.spaceId = space.takeIf { it != Spaces.DEFAULT_ID }
         val index = after?.let { tabs.indexOf(it) }?.takeIf { it >= 0 }?.plus(1) ?: tabs.size
         tabs.add(index, tab)
         if (select) select(tab.id)
@@ -235,6 +274,8 @@ class TabManager(
         val tab = tabs.firstOrNull { it.id == id } ?: return
         val previous = selected
         if (previous != null && previous.id != id) previous.webView?.onPause()
+        val space = spaceOf(tab)
+        if (space != activeSpace) { activeSpace = space; scope.launch { settingsStore.setActiveSpace(space) } }
         selectedId = id
         tab.lastActive = System.currentTimeMillis()
         ensureWebView(tab)
@@ -244,25 +285,27 @@ class TabManager(
 
     fun close(id: String) {
         val tab = tabs.firstOrNull { it.id == id } ?: return
-        val index = tabs.indexOf(tab)
+        val index = visibleTabs.indexOf(tab)
         destroyWebView(tab)
         tabs.remove(tab)
         if (tab.isPrivate && tabs.none { it.isPrivate }) endPrivateSession()
         checkTemporary(setOf(tab.containerId))
         if (selectedId == id) {
             selectedId = null
-            val next = tabs.getOrNull(index) ?: tabs.getOrNull(index - 1)
+            val vis = visibleTabs
+            val next = vis.getOrNull(index) ?: vis.getOrNull(index - 1)
             if (next != null) select(next.id) else openTab()
         }
     }
 
+    /** Cierra todas las pestañas del espacio activo. */
     fun closeAll() {
-        tabs.toList().forEach { destroyWebView(it) }
-        val hadPrivate = tabs.any { it.isPrivate }
-        val containers = tabs.map { it.containerId }.toSet()
-        tabs.clear()
+        val victims = visibleTabs
+        victims.forEach { destroyWebView(it) }
+        val containers = victims.map { it.containerId }.toSet()
+        tabs.removeAll(victims.toSet())
         selectedId = null
-        if (hadPrivate) endPrivateSession()
+        if (victims.any { it.isPrivate } && tabs.none { it.isPrivate }) endPrivateSession()
         checkTemporary(containers)
         openTab()
     }
@@ -277,7 +320,7 @@ class TabManager(
         checkTemporary(victims.map { it.containerId }.toSet())
         if (selWasVictim) {
             selectedId = null
-            val next = tabs.lastOrNull()
+            val next = visibleTabs.maxByOrNull { it.lastActive }
             if (next != null) select(next.id) else openTab()
         }
     }

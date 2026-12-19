@@ -202,14 +202,14 @@ class DownloadRepository(private val dao: DownloadDao) {
     suspend fun clear() = dao.clear()
 }
 
-data class SavedTab(val id: String, val url: String, val title: String, val containerId: String?, val selected: Boolean)
+data class SavedTab(val id: String, val url: String, val title: String, val containerId: String?, val selected: Boolean, val spaceId: String? = null)
 
 class TabRepository(private val dao: TabDao) {
     suspend fun load(): List<SavedTab> = dao.getAll().map {
-        SavedTab(it.id, it.url, it.title, it.containerId, it.selected)
+        SavedTab(it.id, it.url, it.title, it.containerId, it.selected, it.spaceId)
     }
 
     suspend fun save(tabs: List<SavedTab>) {
-        dao.replaceAll(tabs.mapIndexed { i, t -> TabEntity(t.id, t.url, t.title, t.containerId, i, t.selected) })
+        dao.replaceAll(tabs.mapIndexed { i, t -> TabEntity(t.id, t.url, t.title, t.containerId, i, t.selected, t.spaceId) })
     }
 }
