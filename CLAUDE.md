@@ -73,6 +73,7 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - v1.0 (versionCode 1): fases 1–7, bloqueador simple. v1.1 (versionCode 2): + adblock-rust, escudo por sitio y botón de
   limpiar. Ambas firmadas con el mismo keystore (no versionado); la base de datos migra 1→2→3 al actualizar.
 - v1.2 (vc3): ventanas emergentes. v1.3 (vc4): barra seleccionable + herramientas de desarrollador. v1.4 (vc5): enlaces de apps + Kopia.
+- v1.5 (vc6): diseño estilo Firefox, scripts de usuario, identidad/temporales/aislamiento, respaldo, proxy, escritorio por sitio, espacios y buscador. Base de datos 3→4.
 - Los APK y el keystore se copian a `dist/` (ignorado por git).
 
 ## Ventanas emergentes (v1.2, a raíz de un popup de estafa en un sitio de películas)
@@ -227,3 +228,36 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Ícono nuevo (cápsula) en `build/icon.svg` → `icon.png`/`icon.ico` (renderizado con Electron: no hay rsvg aquí) y
   `src/ui/logo.svg` en la página de inicio. Android conserva su diseño propio (no se tocó).
 
+
+## Android 1.5 (pedido del usuario: diseño nuevo, scripts, identidad y demás; sin agentes/MCP en el celular)
+- Diseño: tokens en `ui/theme/Theme.kt` (`object K` con getters sobre `mutableStateOf(dark)`, así todo recompone al
+  cambiar de tema). Ajuste `theme` (system/light/dark). Letra normal; monoespaciada solo en código (`Code`).
+  Paleta de contenedores de Firefox; migración única `palette15` cambia los neón guardados. Ícono nuevo (cápsula).
+- Migración Room 3→4: `containers` + `userAgent`, `language`, `temporary` (DEFAULT 0), `isolated`; `tabs.spaceId`;
+  tablas `user_scripts` y `script_values`. El SQL se copió del esquema exportado (`schemas/…/4.json`).
+- Scripts de usuario: mismo formato que Windows (`kapsula-scripts`; los importados entran desactivados y para
+  todos los contenedores). Cada script se registra con `addDocumentStartJavaScript` en dos partes: cabecera
+  (`assets/userscripts/head.js`: patrones de sitio, API `kapsula.*`) y cuerpo con el código del usuario, así un error
+  de sintaxis solo rompe ese script (el registro final lo informa). Corre aunque la CSP prohíba eval.
+  Canal: `addWebMessageListener` con nombre aleatorio por proceso + token por registro; el registro final borra el
+  objeto de `window` antes de que corra la página. Límites: corre en el mundo de la página (no aislado),
+  `kapsula.fetch` es el fetch normal (respeta CORS, a propósito), `openTab` y `copy` con límite de frecuencia.
+  `kapsula.menu` aparece en el menú ⋮. Los cambios de `storage` se ven en otras pestañas al recargar.
+- Identidad: User-Agent por contenedor (presets de Windows o personalizado) e idioma (navigator.language(s) por
+  script de inicio + Accept-Language en las cargas de documento: las navegaciones GET principales se vuelven a pedir
+  con la cabecera). Subrecursos y fetch siguen con el idioma del sistema (limitación). Sin zona horaria (WebView no
+  lo permite). Cambiar la identidad recrea los WebViews de ese contenedor.
+- Temporales: desde el selector de contenedor; no se guardan en la sesión, se borran (perfil incluido) al cerrar su
+  última pestaña y al iniciar la app.
+- Aislamiento: `isolated = "1"`; los presets (Facebook, Google, TikTok, Amazon, Microsoft, X, Reddit) crean el
+  contenedor y reglas para sus dominios. Navegar (sin redirección) a un sitio sin regla abre una pestaña sin contenedor.
+- Versión de escritorio por sitio (`desktopSites`, dominio base): al navegar a otro sitio se cambia el User-Agent y la
+  navegación se vuelve a pedir para que ya lo lleve.
+- Proxy para toda la app con `ProxyController` (PROXY_OVERRIDE). Autenticación solo para proxies HTTP
+  (`onReceivedHttpAuthRequest`); SOCKS con usuario no se puede. Credenciales en DataStore, nunca en el respaldo.
+- Respaldo `kapsula-backup` compatible con Windows (colores como #RRGGBB, `ua`/`uaCustom`, `lang`, `isolated`);
+  importar fusiona y no borra nada.
+- Espacios: JSON en ajustes (`spacesJson`, `activeSpace`); la barra y el selector muestran solo el espacio activo;
+  `openTab()` sin contenedor explícito usa el del espacio (`SPACE_DEFAULT`). "Cerrar todas" cierra solo el espacio.
+  Buscador (menú ⋮ o lupa del selector): pestañas de todos los espacios, favoritos e historial.
+- Sin emulador en el entorno: verificado compilando, con pruebas unitarias y la cabecera de scripts probada en Node.

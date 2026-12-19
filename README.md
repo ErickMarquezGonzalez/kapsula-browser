@@ -30,6 +30,11 @@ muestra un aviso: «Más información» → «Ejecutar de todas formas».
   uBlock filters, uBlock Privacy, AdGuard Base y Peter Lowe's, actualizadas cada 7 días.
 - Restauración de pestañas con su contenedor y suspensión de pestañas ocultas.
 - Se puede elegir como navegador predeterminado.
+- Diseño claro u oscuro (como el sistema), estilo Firefox.
+- Scripts de usuario propios (mismo formato que en Windows, se pueden exportar e importar entre ambos).
+- Identidad por contenedor (navegador aparente e idioma), contenedores temporales y aislamiento con un clic.
+- Espacios para agrupar pestañas (cada uno con su contenedor por defecto) y buscador de pestañas, favoritos e historial.
+- Versión de escritorio recordada por sitio, proxy para toda la app y respaldo compatible con Windows.
 
 Requiere Android 8.0+. Los contenedores necesitan un Android System WebView con soporte de
 perfiles múltiples (versiones recientes); si no lo tiene, Kapsula funciona como navegador normal.
