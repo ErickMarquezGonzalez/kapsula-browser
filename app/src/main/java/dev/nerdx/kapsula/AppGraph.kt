@@ -15,12 +15,14 @@ import dev.nerdx.kapsula.data.repo.TabRepository
 import dev.nerdx.kapsula.scripts.UserScriptHost
 import dev.nerdx.kapsula.scripts.UserScriptRepository
 import dev.nerdx.kapsula.web.DataCleaner
+import dev.nerdx.kapsula.web.ProxyManager
 import dev.nerdx.kapsula.web.DownloadHelper
 import dev.nerdx.kapsula.web.ProfileManager
 import dev.nerdx.kapsula.web.TabManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Inyección de dependencias manual: un único grafo por proceso. */
 class AppGraph(val app: Application) {
@@ -43,6 +45,15 @@ class AppGraph(val app: Application) {
         it.isSiteExempt = shields::isExempt
         tabs.requestFilter = it
     }
+    init {
+        scope.launch { containers.containers.collect { list -> tabs.containerMap = list.associateBy { it.id } } }
+        scope.launch { settings.settings.collect { ProxyManager.apply(it) } }
+        tabs.onTemporaryEmpty = { id ->
+            tabs.deleteProfileWithRetry(profiles.profileNameFor(id))
+            scope.launch { containers.delete(id) }
+        }
+    }
     val userScripts = UserScriptRepository(db.userScripts())
     val scriptHost = UserScriptHost(app, scope, userScripts, settings, containers, tabs).also { tabs.scriptHost = it }
+    val backup = dev.nerdx.kapsula.data.Backup(containers, rules, bookmarks, userScripts, shields, settings)
 }

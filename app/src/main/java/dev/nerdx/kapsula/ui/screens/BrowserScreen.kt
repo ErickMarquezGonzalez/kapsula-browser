@@ -351,6 +351,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 when (choice) {
                     is PickerChoice.Container -> tm.openTab(containerId = choice.id)
                     PickerChoice.Private -> tm.openTab(private = true)
+                    PickerChoice.Temporary -> vm.openTemporary()
                 }
             },
             onManage = { picker = null; vm.screen = Screen.Containers },
@@ -366,6 +367,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 when (choice) {
                     is PickerChoice.Container -> tm.reopenIn(tab, choice.id)
                     PickerChoice.Private -> tm.reopenIn(tab, null, private = true)
+                    PickerChoice.Temporary -> vm.openTemporary(tab.url.takeIf { !tab.isBlank }.orEmpty(), tab)
                 }
             },
             onManage = { picker = null; vm.screen = Screen.Containers },
@@ -394,6 +396,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 when (choice) {
                     is PickerChoice.Container -> tm.openTab(p.url, choice.id, applyRules = false, after = tab)
                     PickerChoice.Private -> tm.openTab(p.url, private = true, after = tab)
+                    PickerChoice.Temporary -> vm.openTemporary(p.url, tab)
                 }
             },
             onDismiss = { picker = null },

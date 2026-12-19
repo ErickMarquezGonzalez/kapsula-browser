@@ -138,6 +138,7 @@ fun SettingsScreen(vm: BrowserViewModel, onBack: () -> Unit) {
             }
 
             SettingsExtraSections(vm)
+            SettingsMoreSections(vm)
 
             SectionLabel("privacidad")
             SwitchRow("Bloquear cookies de terceros", "Recomendado. Algunos inicios de sesión integrados pueden requerirlas.", s.blockThirdPartyCookies) {

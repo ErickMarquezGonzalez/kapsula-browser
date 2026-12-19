@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +60,7 @@ import dev.nerdx.kapsula.ui.components.ContainerBadge
 import dev.nerdx.kapsula.ui.components.ContainerVisuals
 import dev.nerdx.kapsula.ui.components.KTopBar
 import dev.nerdx.kapsula.ui.components.FireConfirmDialog
+import dev.nerdx.kapsula.web.Identity
 import dev.nerdx.kapsula.ui.components.FireOrange
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import dev.nerdx.kapsula.ui.theme.K
@@ -107,6 +110,7 @@ fun ContainersTopActions(vm: BrowserViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ContainersScreen(vm: BrowserViewModel, onBack: () -> Unit) {
     val cvm = containersViewModel(vm)
@@ -148,7 +152,13 @@ fun ContainersScreen(vm: BrowserViewModel, onBack: () -> Unit) {
                 val ruleCount = rules.count { it.containerId == c.id }
                 ContainerRow(
                     look = look,
-                    subtitle = "${cvm.tabCount(c.id)} pestañas · $ruleCount reglas",
+                    subtitle = listOfNotNull(
+                        "${cvm.tabCount(c.id)} pestañas · $ruleCount reglas",
+                        "temporal".takeIf { c.temporary },
+                        "aislado".takeIf { !c.isolated.isNullOrEmpty() },
+                        Identity.label(c.userAgent).takeIf { !c.userAgent.isNullOrEmpty() },
+                        c.language,
+                    ).joinToString(" · "),
                     onClick = { editing = c },
                     extras = {
                         ContainerRowExtras(vm, c)
@@ -157,18 +167,46 @@ fun ContainersScreen(vm: BrowserViewModel, onBack: () -> Unit) {
                     },
                 )
             }
+            item {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val existing = containers.map { it.name }.toSet()
+                val available = Identity.ISOLATION_PRESETS.filter { it.name !in existing }
+                if (available.isNotEmpty()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text("Aislamiento con un clic", color = K.Text, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(
+                            "Crea un contenedor aislado con reglas para todos los dominios del servicio: siempre se abren ahí y lo demás sale fuera.",
+                            color = K.TextDim, fontSize = 12.sp,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            available.forEach { p ->
+                                androidx.compose.material3.AssistChip(
+                                    onClick = {
+                                        cvm.addIsolationPreset(p) { n ->
+                                            android.widget.Toast.makeText(context, "Contenedor «$n» creado con ${p.domains.size} reglas", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    label = { Text(p.name) },
+                                    leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(Color(p.color))) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
 
     if (creating) {
-        ContainerEditor(null, onDismiss = { creating = false }) { name, color, icon ->
-            cvm.create(name, color, icon); creating = false
+        ContainerEditor(null, onDismiss = { creating = false }) { c ->
+            cvm.create(c); creating = false
         }
     }
     editing?.let { c ->
-        ContainerEditor(c, onDismiss = { editing = null }) { name, color, icon ->
-            cvm.update(c.id, name, color, icon); editing = null
+        ContainerEditor(c, onDismiss = { editing = null }) { edited ->
+            cvm.save(edited); editing = null
         }
     }
     deleting?.let { c ->
@@ -216,11 +254,15 @@ private fun ContainerRow(
 fun ContainerEditor(
     initial: ContainerEntity?,
     onDismiss: () -> Unit,
-    onSave: (String, Long, String) -> Unit,
+    onSave: (ContainerEntity) -> Unit,
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var color by remember { mutableLongStateOf(initial?.color ?: ContainerVisuals.colors.first()) }
     var icon by remember { mutableStateOf(initial?.icon ?: "fingerprint") }
+    var ua by remember { mutableStateOf(initial?.userAgent.orEmpty()) }
+    var customUa by remember { mutableStateOf(ua.isNotEmpty() && !Identity.isPreset(ua)) }
+    var lang by remember { mutableStateOf(initial?.language.orEmpty()) }
+    var isolated by remember { mutableStateOf(!initial?.isolated.isNullOrEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = K.SurfaceHigh,
@@ -263,10 +305,55 @@ fun ContainerEditor(
                         ) { Icon(vector, key, tint = if (selected) Color(color) else K.TextDim, modifier = Modifier.size(20.dp)) }
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                Text("Navegador aparente", color = K.TextDim, fontSize = 12.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(ua.isEmpty() && !customUa, { ua = ""; customUa = false }, label = { Text("El de Kapsula") })
+                    Identity.UA_PRESETS.forEach { p ->
+                        FilterChip(ua == p.key, { ua = p.key; customUa = false }, label = { Text(p.label) })
+                    }
+                    FilterChip(customUa, { customUa = true; if (Identity.isPreset(ua)) ua = "" }, label = { Text("Personalizado") })
+                }
+                if (customUa) {
+                    OutlinedTextField(
+                        value = ua, onValueChange = { ua = it.take(500) }, label = { Text("User-Agent") },
+                        modifier = Modifier.fillMaxWidth(), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Idioma de los sitios", color = K.TextDim, fontSize = 12.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(lang.isEmpty(), { lang = "" }, label = { Text("El del sistema") })
+                    Identity.LANGS.forEach { l -> FilterChip(lang == l, { lang = l }, label = { Text(l) }) }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().clickable { isolated = !isolated }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Aislar", color = K.Text)
+                        Text(
+                            "Los sitios que no tienen regla para este contenedor se abren en una pestaña sin contenedor.",
+                            color = K.TextDim, fontSize = 11.sp,
+                        )
+                    }
+                    Switch(checked = isolated, onCheckedChange = { isolated = it })
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, color, icon) }, enabled = name.isNotBlank()) { Text("Guardar") }
+            TextButton(
+                onClick = {
+                    val base = initial ?: ContainerEntity(id = "", name = name, color = color, icon = icon)
+                    onSave(
+                        base.copy(
+                            name = name, color = color, icon = icon,
+                            userAgent = ua.trim().takeIf { it.isNotEmpty() },
+                            language = lang.takeIf { it.isNotEmpty() },
+                            isolated = if (isolated) "1" else null,
+                        )
+                    )
+                },
+                enabled = name.isNotBlank(),
+            ) { Text("Guardar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )

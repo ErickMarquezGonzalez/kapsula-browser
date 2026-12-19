@@ -38,12 +38,28 @@ class BrowserViewModel(val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             if (graph.settings.markSeededFirstTime() && graph.profiles.supported) graph.containers.seedDefaultsIfEmpty()
             if (graph.settings.markPaletteMigrated()) graph.containers.migrateLegacyColors(dev.nerdx.kapsula.ui.components.ContainerVisuals.legacyColors)
-            val ids = graph.containers.getAll().map { it.id }.toSet()
+            // Los contenedores temporales no sobreviven a un reinicio.
+            graph.containers.getAll().filter { it.temporary }.forEach { graph.containers.delete(it.id) }
+            val all = graph.containers.getAll()
+            tabs.containerMap = all.associateBy { it.id }
+            val ids = all.map { it.id }.toSet()
             graph.profiles.cleanupOrphans(ids)
             tabs.restore(ids)
             if (!graph.profiles.supported && !graph.settings.current().multiProfileWarningShown) {
                 showMultiProfileWarning = true
             }
+        }
+    }
+
+    /** Abre una pestaña en un contenedor temporal nuevo (se borra al cerrar su última pestaña). */
+    fun openTemporary(url: String = "", after: dev.nerdx.kapsula.web.BrowserTab? = null) {
+        if (!graph.profiles.supported) return
+        viewModelScope.launch {
+            val n = graph.containers.getAll().count { it.temporary } + 1
+            val color = dev.nerdx.kapsula.ui.components.ContainerVisuals.colors.random()
+            val c = graph.containers.create("Temporal $n", color, "timer", temporary = true)
+            tabs.containerMap = tabs.containerMap + (c.id to c)
+            tabs.openTab(url, c.id, applyRules = false, after = after)
         }
     }
 

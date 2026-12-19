@@ -117,6 +117,12 @@ class TabManager(
     @Volatile var requestFilter: RequestFilter? = null
     var scriptHost: dev.nerdx.kapsula.scripts.UserScriptHost? = null
 
+    /** Contenedores por id (identidad, temporal, aislamiento). Lo actualiza el AppGraph. */
+    var containerMap: Map<String, dev.nerdx.kapsula.data.db.ContainerEntity> = emptyMap()
+
+    /** Se cerró la última pestaña de un contenedor temporal. */
+    var onTemporaryEmpty: (String) -> Unit = {}
+
     private var rules: List<DomainRuleEntity> = emptyList()
     var settings: Settings = Settings()
         private set
@@ -191,7 +197,7 @@ class TabManager(
         if (sel != null) select(sel) else openTab()
         scope.launch {
             snapshotFlow {
-                tabs.filter { !it.isPrivate }.map { SavedTab(it.id, it.url, it.title, it.containerId, it.id == selectedId) }
+                tabs.filter { !it.isPrivate && containerMap[it.containerId]?.temporary != true }.map { SavedTab(it.id, it.url, it.title, it.containerId, it.id == selectedId) }
             }.distinctUntilChanged().debounce(600).collect { tabRepo.save(it) }
         }
     }
@@ -242,6 +248,7 @@ class TabManager(
         destroyWebView(tab)
         tabs.remove(tab)
         if (tab.isPrivate && tabs.none { it.isPrivate }) endPrivateSession()
+        checkTemporary(setOf(tab.containerId))
         if (selectedId == id) {
             selectedId = null
             val next = tabs.getOrNull(index) ?: tabs.getOrNull(index - 1)
@@ -252,9 +259,11 @@ class TabManager(
     fun closeAll() {
         tabs.toList().forEach { destroyWebView(it) }
         val hadPrivate = tabs.any { it.isPrivate }
+        val containers = tabs.map { it.containerId }.toSet()
         tabs.clear()
         selectedId = null
         if (hadPrivate) endPrivateSession()
+        checkTemporary(containers)
         openTab()
     }
 
@@ -265,11 +274,64 @@ class TabManager(
         val selWasVictim = victims.any { it.id == selectedId }
         victims.forEach { destroyWebView(it); tabs.remove(it) }
         if (victims.any { it.isPrivate } && tabs.none { it.isPrivate }) endPrivateSession()
+        checkTemporary(victims.map { it.containerId }.toSet())
         if (selWasVictim) {
             selectedId = null
             val next = tabs.lastOrNull()
             if (next != null) select(next.id) else openTab()
         }
+    }
+
+    private fun checkTemporary(ids: Set<String?>) {
+        for (id in ids) {
+            if (id == null || containerMap[id]?.temporary != true) continue
+            if (tabs.none { !it.isPrivate && it.containerId == id }) onTemporaryEmpty(id)
+        }
+    }
+
+    /** Recrea los WebViews de un contenedor (cambió su identidad); conservan su historial. */
+    fun refreshContainer(id: String) {
+        tabs.filter { !it.isPrivate && it.containerId == id && it.webView != null }.forEach { t ->
+            suspendTab(t)
+            if (t.id == selectedId) ensureWebView(t)
+        }
+    }
+
+    // ---------------------------------------------------------------- escritorio por sitio, aislamiento
+
+    private fun siteOf(url: String): String? = UrlUtils.host(url)?.let { UrlUtils.baseDomain(it.removePrefix("www.")) }
+
+    fun wantsDesktop(url: String): Boolean = siteOf(url)?.let { it in settings.desktopSites } ?: false
+
+    /** Contenedor aislado: si [url] no es de sus sitios (ninguna regla), debe abrirse fuera. */
+    private fun leavesIsolation(tab: BrowserTab, url: String): Boolean {
+        if (tab.isPrivate) return false
+        val c = tab.containerId?.let { containerMap[it] } ?: return false
+        if (c.isolated.isNullOrEmpty()) return false
+        if (ruleContainerFor(url) != null) return false
+        val host = UrlUtils.host(url) ?: return false
+        val current = tab.pageHost
+        return current == null || UrlUtils.baseDomain(current) != UrlUtils.baseDomain(host)
+    }
+
+    private fun containerLanguage(tab: BrowserTab): String? =
+        if (tab.isPrivate) null else tab.containerId?.let { containerMap[it]?.language }?.takeIf { Identity.validLanguage(it) }
+
+    private fun userAgentFor(tab: BrowserTab, desktop: Boolean): String? {
+        val mobile = mobileUserAgent ?: return null
+        val custom = if (tab.isPrivate) null else tab.containerId?.let { containerMap[it]?.userAgent }
+        val base = Identity.userAgentFor(custom, mobile) ?: mobile
+        return if (desktop) desktopUserAgent(base) else base
+    }
+
+    /** Carga con el idioma del contenedor en Accept-Language (solo la petición del documento). */
+    private fun loadInto(tab: BrowserTab, wv: WebView, url: String, referer: String? = null) {
+        val lang = containerLanguage(tab)
+        if (lang == null && referer == null) { wv.loadUrl(url); return }
+        val headers = HashMap<String, String>()
+        if (lang != null) headers["Accept-Language"] = Identity.acceptLanguage(lang)
+        if (referer != null) headers["Referer"] = referer
+        wv.loadUrl(url, headers)
     }
 
     fun move(from: Int, to: Int) {
@@ -297,11 +359,23 @@ class TabManager(
                     openTab(url, rc, applyRules = false, after = tab)
                     return
                 }
+            } else if (rc == null && leavesIsolation(tab, url)) {
+                if (tab.isBlank && tab.savedState == null) {
+                    destroyWebView(tab)
+                    tab.containerId = null
+                } else {
+                    openTab(url, null, applyRules = false, after = tab)
+                    return
+                }
             }
         }
         tab.url = url
-        val wv = tab.webView ?: createWebView(tab)
-        wv.loadUrl(url)
+        val desktop = wantsDesktop(url)
+        val existing = tab.webView
+        if (existing != null && desktop != tab.desktopMode) userAgentFor(tab, desktop)?.let { existing.settings.userAgentString = it }
+        tab.desktopMode = desktop
+        val wv = existing ?: createWebView(tab)
+        loadInto(tab, wv, url)
     }
 
     /** Reabre la URL actual en otro contenedor (pestaña nueva). */
@@ -349,10 +423,11 @@ class TabManager(
         if (tab.webView != null) return
         val state = tab.savedState
         if (tab.isBlank && state == null) return
+        tab.desktopMode = wantsDesktop(tab.url)
         val wv = createWebView(tab)
         tab.savedState = null
         val restoredList = state?.let { runCatching { wv.restoreState(it) }.getOrNull() }
-        if (restoredList == null || restoredList.size == 0) wv.loadUrl(tab.url)
+        if (restoredList == null || restoredList.size == 0) loadInto(tab, wv, tab.url)
     }
 
     private fun profileFor(tab: BrowserTab): String = when {
@@ -381,7 +456,12 @@ class TabManager(
             // Quita la marca "wv" para que los sitios no traten a Kapsula como WebView embebido.
             val mobile = mobileUserAgent ?: userAgentString.replace("; wv)", ")").replace(Regex("Version/\\d+\\.\\d+ "), "")
                 .also { mobileUserAgent = it }
-            userAgentString = if (tab.desktopMode) desktopUserAgent(mobile) else mobile
+            userAgentString = userAgentFor(tab, tab.desktopMode) ?: mobile
+        }
+        containerLanguage(tab)?.let { lang ->
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(wv, Identity.languageScript(lang), setOf("*")) }
+            }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
             // Sin consultas a servicios de Google.
@@ -411,11 +491,15 @@ class TabManager(
     private fun desktopUserAgent(mobile: String): String =
         mobile.replace(Regex("\\(Linux; Android [^)]*\\)"), "(X11; Linux x86_64)").replace(" Mobile", "")
 
+    /** Versión de escritorio: se recuerda por sitio (todas las pestañas y contenedores). */
     fun setDesktopMode(tab: BrowserTab, enabled: Boolean) {
         tab.desktopMode = enabled
+        siteOf(tab.url)?.let { site ->
+            settings = settings.copy(desktopSites = if (enabled) settings.desktopSites + site else settings.desktopSites - site)
+            scope.launch { settingsStore.setDesktopSite(site, enabled) }
+        }
         val wv = tab.webView ?: return
-        val mobile = mobileUserAgent ?: return
-        wv.settings.userAgentString = if (enabled) desktopUserAgent(mobile) else mobile
+        userAgentFor(tab, enabled)?.let { wv.settings.userAgentString = it }
         wv.reload()
     }
 
@@ -704,6 +788,26 @@ class TabManager(
                             openTab(uri.toString(), rc, applyRules = false, after = tab)
                             return true
                         }
+                        // Contenedor aislado: lo que no es de sus sitios sale a una pestaña sin contenedor.
+                        // Las redirecciones se quedan, para no romper inicios de sesión.
+                        if (!request.isRedirect && leavesIsolation(tab, uri.toString())) {
+                            openTab(uri.toString(), null, applyRules = false, after = tab)
+                            return true
+                        }
+                    }
+                    if (request.isForMainFrame && !request.isRedirect && request.method.equals("GET", true)) {
+                        val url = uri.toString()
+                        val desktop = wantsDesktop(url)
+                        val switchUa = desktop != tab.desktopMode
+                        if (switchUa) {
+                            tab.desktopMode = desktop
+                            userAgentFor(tab, desktop)?.let { view.settings.userAgentString = it }
+                        }
+                        // Con idioma propio se vuelve a pedir con Accept-Language; con otro User-Agent, para que la petición ya lo lleve.
+                        if (switchUa || containerLanguage(tab) != null) {
+                            loadInto(tab, view, url, tab.pageUrl?.takeIf { it.startsWith("http") })
+                            return true
+                        }
                     }
                     return false
                 }
@@ -775,6 +879,14 @@ class TabManager(
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             tab.dev.markStatus(request.url.toString(), 0, error.description?.toString() ?: "error ${error.errorCode}")
+        }
+
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: android.webkit.HttpAuthHandler, host: String, realm: String?) {
+            val s = settings
+            val proxyHost = runCatching { Uri.parse(if (s.proxyUrl.contains("://")) s.proxyUrl else "http://" + s.proxyUrl).host }.getOrNull()
+            if (s.proxyEnabled && s.proxyUser.isNotEmpty() && proxyHost != null && host.equals(proxyHost, true)) {
+                handler.proceed(s.proxyUser, s.proxyPass)
+            } else super.onReceivedHttpAuthRequest(view, handler, host, realm)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

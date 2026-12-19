@@ -24,6 +24,34 @@ class ContainersViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.containers.update(id, name, color, icon) }
     }
 
+    fun create(c: ContainerEntity) {
+        viewModelScope.launch {
+            graph.containers.create(c.name, c.color, c.icon, c.userAgent, c.language, isolated = !c.isolated.isNullOrEmpty())
+        }
+    }
+
+    /** Guarda y, si cambió la identidad, recrea los WebViews del contenedor para aplicarla. */
+    fun save(c: ContainerEntity) {
+        viewModelScope.launch {
+            val old = graph.containers.get(c.id)
+            graph.containers.save(c)
+            if (old != null && (old.userAgent != c.userAgent || old.language != c.language)) {
+                val fresh = graph.containers.get(c.id)
+                if (fresh != null) graph.tabs.containerMap = graph.tabs.containerMap + (c.id to fresh)
+                graph.tabs.refreshContainer(c.id)
+            }
+        }
+    }
+
+    /** Aislamiento con un clic: contenedor aislado con reglas para todos los dominios del servicio. */
+    fun addIsolationPreset(preset: dev.nerdx.kapsula.web.Identity.IsolationPreset, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val c = graph.containers.create(preset.name, preset.color, "shield", isolated = true)
+            preset.domains.forEach { graph.rules.setRule(it, c.id) }
+            onDone(c.name)
+        }
+    }
+
     /** Cierra sus pestañas, borra el perfil de WebView (todos sus datos) y el contenedor con sus reglas. */
     fun delete(id: String) {
         val tabs = graph.tabs

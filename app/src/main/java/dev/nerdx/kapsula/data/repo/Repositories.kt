@@ -27,13 +27,20 @@ class ContainerRepository(
     suspend fun getAll(): List<ContainerEntity> = dao.getAll()
     suspend fun get(id: String): ContainerEntity? = dao.get(id)
 
-    suspend fun create(name: String, color: Long, icon: String): ContainerEntity {
+    suspend fun create(
+        name: String, color: Long, icon: String,
+        userAgent: String? = null, language: String? = null, temporary: Boolean = false, isolated: Boolean = false,
+    ): ContainerEntity {
         val entity = ContainerEntity(
             id = UUID.randomUUID().toString().replace("-", "").take(16),
-            name = name.trim().ifEmpty { "Contenedor" },
+            name = name.trim().ifEmpty { "Contenedor" }.take(40),
             color = color,
             icon = icon,
             sortOrder = dao.nextSortOrder(),
+            userAgent = userAgent?.takeIf { it.isNotBlank() },
+            language = language?.takeIf { it.isNotBlank() },
+            temporary = temporary,
+            isolated = if (isolated) "1" else null,
         )
         dao.insert(entity)
         return entity
@@ -42,6 +49,19 @@ class ContainerRepository(
     suspend fun update(id: String, name: String, color: Long, icon: String) {
         val current = dao.get(id) ?: return
         dao.update(current.copy(name = name.trim().ifEmpty { current.name }, color = color, icon = icon))
+    }
+
+    /** Guarda todos los campos editables (nombre, color, ícono, identidad, aislamiento). */
+    suspend fun save(c: ContainerEntity) {
+        val current = dao.get(c.id) ?: return
+        dao.update(
+            current.copy(
+                name = c.name.trim().ifEmpty { current.name }.take(40), color = c.color, icon = c.icon,
+                userAgent = c.userAgent?.trim()?.takeIf { it.isNotEmpty() },
+                language = c.language?.trim()?.takeIf { it.isNotEmpty() },
+                isolated = c.isolated?.takeIf { it.isNotEmpty() },
+            )
+        )
     }
 
     /** Borra el contenedor y sus reglas. El historial se conserva pero queda "sin contenedor". */
@@ -121,6 +141,13 @@ class BookmarkRepository(private val dao: BookmarkDao) {
 
     suspend fun delete(id: Long) = dao.delete(id)
     suspend fun search(q: String, limit: Int = 5) = dao.search(q, limit)
+
+    /** Para importar: agrega solo si no existe. Devuelve true si lo agregó. */
+    suspend fun addIfMissing(url: String, title: String, createdAt: Long): Boolean {
+        if (url.isBlank() || dao.getByUrl(url) != null) return false
+        dao.insert(BookmarkEntity(url = url, title = title.ifBlank { UrlUtils.displayHost(url) }.take(500), createdAt = createdAt))
+        return true
+    }
 }
 
 class HistoryRepository(

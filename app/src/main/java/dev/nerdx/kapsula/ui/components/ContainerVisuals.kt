@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.ui.graphics.Color
@@ -48,6 +49,7 @@ object ContainerVisuals {
         "heart" to Icons.Filled.Favorite,
         "shield" to Icons.Filled.Shield,
         "circle" to Icons.Filled.Circle,
+        "timer" to Icons.Filled.Timer,
     )
 
     val colors: List<Long> = listOf(

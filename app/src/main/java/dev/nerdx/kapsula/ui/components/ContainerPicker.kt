@@ -31,6 +31,7 @@ import dev.nerdx.kapsula.ui.theme.Mono
 sealed interface PickerChoice {
     data class Container(val id: String?) : PickerChoice
     data object Private : PickerChoice
+    data object Temporary : PickerChoice
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -66,6 +67,9 @@ fun ContainerPickerSheet(
                 if (showPrivate) {
                     HorizontalDivider(color = K.Line, modifier = Modifier.padding(vertical = 4.dp))
                     PickerRow(ContainerVisuals.look(null, true, emptyMap())) { onPick(PickerChoice.Private) }
+                    PickerRow(ContainerVisuals.Look("Contenedor temporal (se borra al cerrar)", K.TextDim, ContainerVisuals.icon("timer"))) {
+                        onPick(PickerChoice.Temporary)
+                    }
                 }
             } else {
                 Text(
