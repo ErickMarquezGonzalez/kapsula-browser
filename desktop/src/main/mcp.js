@@ -85,7 +85,7 @@ class McpBridge {
     if (!s.mcpToken) this.store.setSetting('mcpToken', crypto.randomBytes(24).toString('base64url'));
     let agent = s.mcpAgentContainerId && this.store.container(s.mcpAgentContainerId);
     if (!agent) {
-      agent = this.store.createContainer('Agente', '#FF2BD6', 'terminal');
+      agent = this.store.createContainer('Agente', '#FF4BDA', 'terminal');
       this.store.setSetting('mcpAgentContainerId', agent.id);
     }
     if (!Array.isArray(s.mcpContainers) || !s.mcpContainers.length) this.store.setSetting('mcpContainers', [agent.id]);
@@ -487,7 +487,7 @@ class McpBridge {
     if (lang) extra.lang = lang;
     if (tz) extra.tz = tz;
     const n = this.store.containers.filter((c) => c.agent && !!c.temporary === temporary).length + 1;
-    const colors = ['#FF2BD6', '#7C4DFF', '#1DE9B6', '#FF6D00', '#2979FF', '#FFEA00'];
+    const colors = ['#FF4BDA', '#AF51F5', '#00C79A', '#FF9F00', '#0061E0', '#FFCB00'];
     return this.store.createContainer(name || (temporary ? `Agente temporal ${n}` : `Agente ${n + 1}`), color || colors[(n - 1) % colors.length], temporary ? 'timer' : 'terminal', extra);
   }
 

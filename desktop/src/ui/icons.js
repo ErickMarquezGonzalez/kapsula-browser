@@ -64,7 +64,8 @@ const ICONS = {
   circle: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z',
 };
 const CONTAINER_ICONS = ['fingerprint', 'work', 'money', 'cart', 'vacation', 'gift', 'food', 'cafe', 'pet', 'tree', 'code', 'terminal', 'school', 'home', 'games', 'music', 'heart', 'shield', 'timer', 'circle'];
-const CONTAINER_COLORS = ['#00E5FF', '#39FF14', '#FFB000', '#FF2BD6', '#FF3B5C', '#7C4DFF', '#2979FF', '#FFEA00', '#FF6D00', '#1DE9B6'];
+// Colores de contenedor al estilo de Firefox (azul, turquesa, verde, amarillo, naranja, rojo, rosa, morado…).
+const CONTAINER_COLORS = ['#37ADFF', '#00C79A', '#51CD00', '#FFCB00', '#FF9F00', '#FF613D', '#FF4BDA', '#AF51F5', '#0061E0', '#8F8F9D'];
 
 function icon(name, cls = 'i') {
   const d = ICONS[name] || ICONS.circle;

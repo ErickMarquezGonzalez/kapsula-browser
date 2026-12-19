@@ -7,6 +7,7 @@ Kapsula para Windows 10/11 (64 bits). Compilado por GitHub Actions a partir del 
 Los ejecutables no están firmados con certificado de código: la primera vez Windows SmartScreen avisa. Pulsa «Más información» → «Ejecutar de todas formas».
 
 **Qué trae**
+- Diseño estilo Firefox, claro u oscuro según Windows (Ajustes → Apariencia → Tema).
 - Contenedores (sesiones aisladas), reglas por dominio, pestañas privadas.
 - Bloqueador de anuncios y rastreadores con escudo por sitio, bloqueo de ventanas emergentes y botón de limpiar por contenedor.
 - Por contenedor: identidad (User-Agent, idioma, zona horaria) y proxy. Contenedores temporales y aislamiento listo para Meta, Google, TikTok, Amazon, Microsoft, X y Reddit.

@@ -48,7 +48,7 @@ function importData(store, scripts, obj, sections = SECTIONS) {
       if (typeof raw.proxy === 'string') patch.proxy = raw.proxy;
       let c = (raw.id && store.container(raw.id)) || store.containers.find((x) => x.name === raw.name && !x.temporary);
       if (c) store.updateContainer(c.id, patch);
-      else c = store.createContainer(raw.name, typeof raw.color === 'string' ? raw.color : '#00E5FF', typeof raw.icon === 'string' ? raw.icon : 'fingerprint', patch);
+      else c = store.createContainer(raw.name, typeof raw.color === 'string' ? raw.color : '#37ADFF', typeof raw.icon === 'string' ? raw.icon : 'fingerprint', patch);
       idMap.set(raw.id, c.id);
       n.containers++;
     }

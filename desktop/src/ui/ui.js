@@ -41,7 +41,7 @@ const containerOf = (id) => S.data.containers.find((c) => c.id === id) || null;
 
 function look(tab) {
   if (!tab) return { name: 'Sin contenedor', color: '#55636A', icon: 'block' };
-  if (tab.private) return { name: 'Privada', color: '#B388FF', icon: 'private' };
+  if (tab.private) return { name: 'Privada', color: '#9059FF', icon: 'private' };
   const c = containerOf(tab.containerId);
   return c ? { name: c.name, color: c.color, icon: c.icon } : { name: 'Sin contenedor', color: '#55636A', icon: 'block' };
 }
@@ -177,14 +177,14 @@ function containerPicker(anchor, { title, onPick, showNone = true, showPrivate =
   if (title) items.push({ header: title });
   if (showNone) items.push({ label: 'Sin contenedor', icon: 'block', color: '#55636A', onClick: () => onPick(null, false), key: current === null ? '✓' : '' });
   for (const c of S.data.containers) items.push({ label: c.name, icon: c.icon, color: c.color, onClick: () => onPick(c.id, false), key: current === c.id ? '✓' : '' });
-  if (showPrivate) items.push('sep', { label: 'Pestaña privada', icon: 'private', color: '#B388FF', onClick: () => onPick(null, true) });
+  if (showPrivate) items.push('sep', { label: 'Pestaña privada', icon: 'private', color: '#9059FF', onClick: () => onPick(null, true) });
   items.push('sep', { label: 'Administrar contenedores', icon: 'containers', onClick: () => openPanel('containers') });
   return menu(anchor, items);
 }
 
 // ------------------------------------------------------------------ barra de pestañas
 let dragId = null;
-const spaces = () => S.data?.settings.spaces?.length ? S.data.settings.spaces : [{ id: 'principal', name: 'Principal', color: '#39FF14' }];
+const spaces = () => S.data?.settings.spaces?.length ? S.data.settings.spaces : [{ id: 'principal', name: 'Principal', color: '#37ADFF' }];
 const currentSpace = () => spaces().find((x) => x.id === S.tabs.currentSpace) || spaces()[0];
 const visibleTabs = () => S.tabs.tabs.filter((t) => !t.spaceId || t.spaceId === currentSpace().id);
 
@@ -268,7 +268,7 @@ function renderTabs() {
     const agent = t.agentAt && now - t.agentAt < 20000;
     const el = h('div', {
       class: 'tab' + (t.id === S.tabs.selectedId ? ' active' : '') + (t.loading ? ' loading' : ''),
-      '--tc': lk.color,
+      '--tc': t.private || t.containerId ? lk.color : 'transparent',
       title: `${title}\n${lk.name}${t.url ? '\n' + t.url : ''}`,
       draggable: 'true',
       role: 'tab',
@@ -501,7 +501,6 @@ function openPalette() {
 function renderToolbar() {
   const t = sel();
   const lk = look(t);
-  document.documentElement.style.setProperty('--accent', lk.color === '#55636A' ? '#39FF14' : lk.color);
   $('#btn-back').disabled = !t?.canBack;
   $('#btn-forward').disabled = !t?.canForward;
   $('#btn-reload').innerHTML = icon(t?.loading ? 'close' : 'reload');
@@ -645,12 +644,12 @@ function startPage(t) {
   const chips = h('div', { class: 'chips' },
     h('span', { class: 'chip' + (!t.private && !t.containerId ? ' selected' : ''), '--cc': '#55636A', onclick: () => call('reopenIn', t.id, null, false) }, ic('block'), 'Sin contenedor'),
     ...S.data.containers.map((c) => h('span', { class: 'chip' + (!t.private && t.containerId === c.id ? ' selected' : ''), '--cc': c.color, onclick: () => call('reopenIn', t.id, c.id, false) }, ic(c.icon), c.name)),
-    h('span', { class: 'chip' + (t.private ? ' selected' : ''), '--cc': '#B388FF', onclick: () => call('reopenIn', t.id, null, true) }, ic('private'), 'Privada'),
+    h('span', { class: 'chip' + (t.private ? ' selected' : ''), '--cc': '#9059FF', onclick: () => call('reopenIn', t.id, null, true) }, ic('private'), 'Privada'),
   );
   const tiles = h('div', { class: 'tiles' }, ...S.data.bookmarks.slice(0, 12).map((b) => h('div', { class: 'tile', title: b.url, onclick: () => call('navigate', t.id, b.url) }, h('div', { class: 't' }, b.title || hostOf(b.url)), h('div', { class: 'u' }, hostOf(b.url)))));
   return h('div', { class: 'start' },
-    h('div', { class: 'logo' }, 'kap', h('span', {}, 'sula'), h('span', { class: 'cursor' }, '_')),
-    h('div', { class: 'prompt' }, t.private ? '~$ sesión privada: nada se guarda al cerrarla' : `~$ contenedor: ${lk.name.toLowerCase()}`),
+    h('div', { class: 'logo' }, h('img', { src: 'logo.svg', alt: '' }), 'Kapsula'),
+    h('div', { class: 'prompt' }, t.private ? 'Pestaña privada: al cerrarla no queda historial, cookies ni datos.' : t.containerId ? `Esta pestaña está en el contenedor ${lk.name}.` : 'Esta pestaña no está en ningún contenedor.'),
     h('div', { class: 'start-search', onclick: () => focusAddress() }, ic('search'), 'Buscar o escribir dirección'),
     h('div', { class: 'section-label' }, 'abrir esta pestaña en'),
     chips,
@@ -1309,6 +1308,9 @@ function panelSettings() {
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'scripts y agentes'),
       setting('Scripts de usuario', 'Ejecuta tus scripts en los sitios que elijas.', sw(s.userScripts, (v) => setS('userScripts', v))),
       h('div', { class: 'setting', onclick: () => openPanel('agent') }, h('div', { class: 'main' }, h('div', {}, 'Agentes de IA (MCP)'), h('div', { class: 's' }, s.mcpEnabled ? 'Activado · un modelo puede usar los contenedores permitidos' : 'Desactivado · permite que un modelo como Claude use Kapsula')), ic('forward'))),
+    h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'apariencia'),
+      setting('Tema', 'Claro u oscuro. «Como Windows» sigue el modo de color del sistema. Los sitios que lo admiten también lo usan.',
+        h('select', { onchange: (e) => setS('theme', e.target.value) }, ...[['system', 'Como Windows'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([v, l]) => h('option', { value: v, selected: (s.theme || 'system') === v }, l))))),
     h('div', { class: 'settings-group' }, h('div', { class: 'section-label' }, 'pestañas'),
       setting('Restaurar pestañas al abrir', 'Vuelve a abrir tus pestañas con su contenedor y su espacio. Las privadas y las temporales nunca se guardan.', sw(s.restoreTabs, (v) => setS('restoreTabs', v))),
       setting('Pestañas verticales', 'Lista de pestañas a la izquierda en lugar de arriba. El ancho se ajusta arrastrando el borde.', sw(!!s.verticalTabs, (v) => setS('verticalTabs', v))),
@@ -1441,7 +1443,7 @@ async function panelScriptEdit(arg) {
   const paintChips = () => {
     const all = chosen.size === 0;
     chips.replaceChildren(
-      h('span', { class: 'chip' + (all ? ' selected' : ''), '--cc': '#39FF14', onclick: () => {
+      h('span', { class: 'chip' + (all ? ' selected' : ''), '--cc': '#51CD00', onclick: () => {
         chosen = new Set();
         paintChips();
       } }, 'Todos'),
@@ -2188,7 +2190,7 @@ function setupToolbar() {
     const items = [{ header: t.url ? 'Reabrir en otro contenedor' : 'Contenedor de esta pestaña' }];
     items.push({ label: 'Sin contenedor', icon: 'block', color: '#55636A', disabled: !t.private && !t.containerId, onClick: () => call('reopenIn', t.id, null, false) });
     for (const c of S.data.containers) items.push({ label: c.name, icon: c.icon, color: c.color, disabled: !t.private && t.containerId === c.id, onClick: () => call('reopenIn', t.id, c.id, false) });
-    items.push('sep', { label: 'Pestaña privada', icon: 'private', color: '#B388FF', disabled: t.private, onClick: () => call('reopenIn', t.id, null, true) });
+    items.push('sep', { label: 'Pestaña privada', icon: 'private', color: '#9059FF', disabled: t.private, onClick: () => call('reopenIn', t.id, null, true) });
     if (t.url && /^https?:/.test(t.url)) {
       items.push('sep', { label: `Abrir siempre ${hostOf(t.url)} en…`, icon: 'rules', onClick: () => containerPicker($('#container-badge'), { title: `Abrir siempre ${hostOf(t.url)} en…`, showNone: false, showPrivate: false, onPick: async (cid) => {
         const d = await call('assignSite', t.id, cid);

@@ -180,10 +180,10 @@ function proxyWithoutCredentials(text) {
 // ------------------------------------------------------------------ servicios para aislar
 const ISOLATION_PRESETS = [
   { key: 'meta', name: 'Facebook', color: '#4D7CFE', icon: 'shield', domains: ['facebook.com', 'fb.com', 'fb.me', 'messenger.com', 'instagram.com', 'threads.net', 'threads.com', 'whatsapp.com', 'meta.com', 'oculus.com', 'workplace.com'] },
-  { key: 'google', name: 'Google', color: '#39FF14', icon: 'shield', domains: ['google.com', 'google.com.mx', 'google.es', 'google.com.ar', 'google.com.co', 'google.cl', 'google.com.pe', 'youtube.com', 'youtu.be', 'gmail.com', 'blogger.com', 'android.com', 'withgoogle.com'] },
-  { key: 'tiktok', name: 'TikTok', color: '#FF2BD6', icon: 'shield', domains: ['tiktok.com', 'tiktokv.com', 'capcut.com'] },
-  { key: 'amazon', name: 'Amazon', color: '#FFB000', icon: 'shield', domains: ['amazon.com', 'amazon.com.mx', 'amazon.es', 'amazon.co.uk', 'primevideo.com', 'audible.com', 'audible.com.mx', 'twitch.tv'] },
-  { key: 'microsoft', name: 'Microsoft', color: '#00E5FF', icon: 'shield', domains: ['microsoft.com', 'live.com', 'outlook.com', 'office.com', 'microsoft365.com', 'microsoftonline.com', 'bing.com', 'msn.com', 'linkedin.com', 'xbox.com', 'skype.com'] },
+  { key: 'google', name: 'Google', color: '#51CD00', icon: 'shield', domains: ['google.com', 'google.com.mx', 'google.es', 'google.com.ar', 'google.com.co', 'google.cl', 'google.com.pe', 'youtube.com', 'youtu.be', 'gmail.com', 'blogger.com', 'android.com', 'withgoogle.com'] },
+  { key: 'tiktok', name: 'TikTok', color: '#FF4BDA', icon: 'shield', domains: ['tiktok.com', 'tiktokv.com', 'capcut.com'] },
+  { key: 'amazon', name: 'Amazon', color: '#FF9F00', icon: 'shield', domains: ['amazon.com', 'amazon.com.mx', 'amazon.es', 'amazon.co.uk', 'primevideo.com', 'audible.com', 'audible.com.mx', 'twitch.tv'] },
+  { key: 'microsoft', name: 'Microsoft', color: '#37ADFF', icon: 'shield', domains: ['microsoft.com', 'live.com', 'outlook.com', 'office.com', 'microsoft365.com', 'microsoftonline.com', 'bing.com', 'msn.com', 'linkedin.com', 'xbox.com', 'skype.com'] },
   { key: 'x', name: 'X', color: '#C0C0C0', icon: 'shield', domains: ['x.com', 'twitter.com'] },
   { key: 'reddit', name: 'Reddit', color: '#FF5F1F', icon: 'shield', domains: ['reddit.com', 'redd.it'] },
 ];

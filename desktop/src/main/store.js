@@ -10,6 +10,7 @@ const rules = require('./rules');
 
 const DEFAULT_SETTINGS = {
   searchEngine: 'DUCKDUCKGO',
+  theme: 'system',
   customSearch: '',
   adBlock: true,
   blockPopups: true,
@@ -39,7 +40,7 @@ const DEFAULT_SETTINGS = {
   autoUpdate: true, // descarga, verifica (SHA-256) e instala al cerrar; solo la versión instalada
   lastUpdateCheck: 0,
   // Rastro (grabador de tráfico para agentes)
-  spaces: [{ id: 'principal', name: 'Principal', color: '#39FF14', containerId: null }],
+  spaces: [{ id: 'principal', name: 'Principal', color: '#37ADFF', containerId: null }],
   currentSpace: 'principal',
   verticalTabs: false,
   sideTabsWidth: 240,
@@ -96,6 +97,16 @@ class Store extends EventEmitter {
     // 1.3.0: el usuario pidió que Kapsula se actualice sola; antes la búsqueda venía apagada.
     if (!this.data.settings.updatesAuto130) {
       Object.assign(this.data.settings, { checkUpdates: true, autoUpdate: true, updatesAuto130: true });
+      this.save('settings');
+    }
+    // 1.4.0: diseño estilo Firefox; los colores neón de antes se cambian por los equivalentes de Firefox.
+    if (!this.data.settings.palette140) {
+      const map = { '#00e5ff': '#37ADFF', '#39ff14': '#51CD00', '#ffb000': '#FF9F00', '#ff2bd6': '#FF4BDA', '#ff3b5c': '#FF613D', '#7c4dff': '#AF51F5', '#2979ff': '#0061E0', '#ffea00': '#FFCB00', '#ff6d00': '#FF9F00', '#1de9b6': '#00C79A' };
+      const fix = (o) => { const n = map[String(o.color || '').toLowerCase()]; if (n) o.color = n; };
+      this.data.containers.forEach(fix);
+      (this.data.settings.spaces || []).forEach(fix);
+      this.data.settings.palette140 = true;
+      this.save('containers');
       this.save('settings');
     }
   }
@@ -164,10 +175,10 @@ class Store extends EventEmitter {
   seedContainersIfNeeded() {
     if (this.data.settings.seeded) return;
     if (this.data.containers.length === 0) {
-      this.createContainer('Personal', '#00E5FF', 'fingerprint');
-      this.createContainer('Trabajo', '#FFB000', 'work');
-      this.createContainer('Banca', '#39FF14', 'money');
-      this.createContainer('Compras', '#FF2BD6', 'cart');
+      this.createContainer('Personal', '#37ADFF', 'fingerprint');
+      this.createContainer('Trabajo', '#FF9F00', 'work');
+      this.createContainer('Banca', '#51CD00', 'money');
+      this.createContainer('Compras', '#FF4BDA', 'cart');
     }
     this.setSetting('seeded', true);
   }
@@ -227,7 +238,7 @@ class Store extends EventEmitter {
   }
 
   createSpace(name, color, containerId = null) {
-    const sp = { id: newId(), name: String(name || '').trim().slice(0, 40) || 'Espacio', color: color || '#00E5FF', containerId: this.container(containerId) ? containerId : null };
+    const sp = { id: newId(), name: String(name || '').trim().slice(0, 40) || 'Espacio', color: color || '#37ADFF', containerId: this.container(containerId) ? containerId : null };
     this.setSetting('spaces', [...this.spaces, sp]);
     return sp;
   }

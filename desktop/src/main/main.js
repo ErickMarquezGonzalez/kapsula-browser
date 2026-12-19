@@ -73,11 +73,24 @@ if (process.argv.includes('--mcp-stdio')) {
     else pendingUrls.push(url);
   });
 
+  // Tema claro u oscuro (ajuste «Tema»: system / light / dark). Los colores coinciden con --frame de ui.css.
+  const themeColors = () => (nativeTheme.shouldUseDarkColors ? { frame: '#1C1B22', symbol: '#FBFBFE' } : { frame: '#F0F0F4', symbol: '#15141A' });
+  function applyTheme() {
+    const t = store?.settings.theme;
+    nativeTheme.themeSource = t === 'light' || t === 'dark' ? t : 'system';
+  }
+  nativeTheme.on('updated', () => {
+    if (!win || win.isDestroyed()) return;
+    const c = themeColors();
+    win.setBackgroundColor(c.frame);
+    if (process.platform !== 'darwin') try { win.setTitleBarOverlay({ color: c.frame, symbolColor: c.symbol, height: 40 }); } catch {}
+  });
+
   app.whenReady().then(() => {
-    nativeTheme.themeSource = 'dark';
     Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
     store = new Store(path.join(app.getPath('userData'), 'data'));
     store.seedContainersIfNeeded();
+    applyTheme();
     // Contenedores temporales de la sesión anterior: se borran (sus datos los quita cleanupOrphans).
     for (const c of store.temporaryContainers) store.deleteContainer(c.id);
 
@@ -90,11 +103,11 @@ if (process.argv.includes('--mcp-stdio')) {
       minWidth: 640,
       minHeight: 420,
       show: false,
-      backgroundColor: '#07090A',
+      backgroundColor: themeColors().frame,
       title: 'Kapsula',
       icon: path.join(ROOT, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
       titleBarStyle: 'hidden',
-      titleBarOverlay: process.platform === 'darwin' ? true : { color: '#07090A', symbolColor: '#39FF14', height: 40 },
+      titleBarOverlay: process.platform === 'darwin' ? true : { color: themeColors().frame, symbolColor: themeColors().symbol, height: 40 },
       webPreferences: {
         preload: path.join(__dirname, '..', 'preload', 'ui-preload.js'),
         contextIsolation: true,
@@ -537,7 +550,7 @@ if (process.argv.includes('--mcp-stdio')) {
     },
     newTemporaryTab: (url) => {
       const n = store.containers.filter((c) => c.temporary).length + 1;
-      const colors = ['#FF6D00', '#FFEA00', '#1DE9B6', '#7C4DFF', '#FF3B5C', '#2979FF'];
+      const colors = ['#FF9F00', '#FFCB00', '#00C79A', '#AF51F5', '#FF613D', '#0061E0'];
       const c = store.createContainer(`Temporal ${n}`, colors[(n - 1) % colors.length], 'timer', { temporary: true });
       return tabs.openTab({ url: url || '', containerId: c.id, applyRules: false }).id;
     },
@@ -579,6 +592,7 @@ if (process.argv.includes('--mcp-stdio')) {
     setSetting: (name, value) => {
       store.setSetting(name, value);
       if (name === 'restoreTabs') tabs.persist();
+      if (name === 'theme') applyTheme();
     },
     makeDefaultBrowser: () => {
       if (process.platform === 'win32') shell.openExternal('ms-settings:defaultapps?registeredAppUser=Kapsula').catch(() => shell.openExternal('ms-settings:defaultapps'));

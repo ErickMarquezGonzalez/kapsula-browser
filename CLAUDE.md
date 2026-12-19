@@ -215,3 +215,15 @@ Navegador Android con contenedores (perfiles de androidx.webkit). Paquete `dev.n
 - Sin firma de código: la actualización silenciosa no muestra SmartScreen (el instalador lo lanza la app), pero no
   se pudo probar en un Windows real.
 
+## Windows 1.4.0 — diseño estilo Firefox (pedido del usuario: «se ve muy hacker, algo más normal tipo Firefox»)
+- Tokens Photon en `ui.css` (`--frame`, `--toolbar`, `--field`, `--surface`, `--hover`, `--accent`…) con
+  `@media (prefers-color-scheme: dark)`; `--neon`/`--cyan` quedan como alias. Letra Segoe UI; monoespaciada solo para
+  código (`.mono`, `code-view`, tablas de Rastro).
+- Ajuste `theme` (`system`/`light`/`dark`) → `nativeTheme.themeSource`; en `nativeTheme.updated` se cambian
+  `setTitleBarOverlay` y el fondo de la ventana. Las páginas web también reciben ese esquema de color.
+- Ya no se tiñe el acento con el color del contenedor; la línea de color en la pestaña solo aparece en contenedores
+  y privadas.
+- Colores de contenedor estilo Firefox; migración única `palette140` cambia los neón guardados por su equivalente.
+- Ícono nuevo (cápsula) en `build/icon.svg` → `icon.png`/`icon.ico` (renderizado con Electron: no hay rsvg aquí) y
+  `src/ui/logo.svg` en la página de inicio. Android conserva su diseño propio (no se tocó).
+
