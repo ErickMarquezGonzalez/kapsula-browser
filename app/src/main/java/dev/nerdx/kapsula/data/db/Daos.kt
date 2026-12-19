@@ -188,3 +188,39 @@ interface ShieldDao {
     @Query("DELETE FROM shield_exemptions WHERE domain = :domain")
     suspend fun delete(domain: String)
 }
+
+@Dao
+interface UserScriptDao {
+    @Query("SELECT * FROM user_scripts ORDER BY createdAt")
+    fun observeAll(): Flow<List<UserScriptEntity>>
+
+    @Query("SELECT * FROM user_scripts ORDER BY createdAt")
+    suspend fun getAll(): List<UserScriptEntity>
+
+    @Query("SELECT * FROM user_scripts WHERE id = :id")
+    suspend fun get(id: String): UserScriptEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(script: UserScriptEntity)
+
+    @Query("DELETE FROM user_scripts WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("UPDATE user_scripts SET enabled = :enabled, updatedAt = :now WHERE id = :id")
+    suspend fun setEnabled(id: String, enabled: Boolean, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE user_scripts SET lastError = :error WHERE id = :id")
+    suspend fun setError(id: String, error: String?)
+
+    @Query("SELECT * FROM script_values")
+    suspend fun allValues(): List<ScriptValueEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putValue(value: ScriptValueEntity)
+
+    @Query("DELETE FROM script_values WHERE scriptId = :scriptId AND `key` = :key")
+    suspend fun removeValue(scriptId: String, key: String)
+
+    @Query("DELETE FROM script_values WHERE scriptId = :scriptId")
+    suspend fun clearValues(scriptId: String)
+}

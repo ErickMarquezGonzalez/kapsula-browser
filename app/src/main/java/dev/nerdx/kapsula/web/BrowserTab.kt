@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.webkit.WebView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -48,12 +49,22 @@ class BrowserTab(
     /** Registro de red y consola para las herramientas de desarrollador. */
     val dev = DevLog()
 
+    /** Scripts de usuario que corrieron en la página actual y los comandos que registraron. */
+    val scriptsRan = mutableStateListOf<String>()
+    val scriptCommands = mutableStateListOf<ScriptCommand>()
+
+    /** Espacio al que pertenece la pestaña. */
+    var spaceId by mutableStateOf<String?>(null)
+
     /** Nombre del perfil de WebView que usa esta pestaña. */
     var profileName: String = ""
 
     val isBlank: Boolean get() = url.isBlank()
     val isSuspended: Boolean get() = webView == null && !isBlank
 }
+
+/** Comando que un script registró con kapsula.menu(); [run] lo ejecuta en la página. */
+class ScriptCommand(val scriptName: String, val name: String, val run: () -> Unit)
 
 /** Contexto de una ventana abierta por una página (window.open / target=_blank). */
 data class PopupInfo(val openerId: String, val openerUrl: String?, val anchorHost: String?)

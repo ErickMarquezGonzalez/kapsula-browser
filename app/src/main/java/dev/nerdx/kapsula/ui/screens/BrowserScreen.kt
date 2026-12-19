@@ -77,6 +77,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Edit
@@ -832,11 +833,23 @@ private fun BrowserMenu(
                 MenuItem("Reabrir en otro contenedor", Icons.Filled.SwapHoriz) { onDismiss(); onReopen() }
                 MenuItem("Abrir siempre este sitio en…", Icons.AutoMirrored.Filled.Rule) { onDismiss(); onAssign() }
             }
+            if (tab.scriptsRan.isNotEmpty() || tab.scriptCommands.isNotEmpty()) {
+                HorizontalDivider(color = K.Line)
+                Text(
+                    "Scripts: " + tab.scriptsRan.joinToString(", ").ifEmpty { "—" },
+                    color = K.TextDim, fontSize = 12.sp, maxLines = 2,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                tab.scriptCommands.forEach { cmd ->
+                    MenuItem(cmd.name, Icons.Filled.Code) { onDismiss(); cmd.run() }
+                }
+            }
         }
         HorizontalDivider(color = K.Line)
         MenuItem("Favoritos", Icons.Filled.Bookmark) { onDismiss(); vm.screen = Screen.Bookmarks }
         MenuItem("Historial", Icons.Filled.History) { onDismiss(); vm.screen = Screen.History }
         MenuItem("Descargas", Icons.Filled.Download) { onDismiss(); vm.screen = Screen.Downloads }
+        MenuItem("Scripts de usuario", Icons.Filled.DataObject) { onDismiss(); vm.screen = Screen.Scripts }
         if (tm.containersSupported) {
             MenuItem("Contenedores", Icons.Filled.Inventory2) { onDismiss(); vm.screen = Screen.Containers }
             MenuItem("Reglas por dominio", Icons.AutoMirrored.Filled.Rule) { onDismiss(); vm.screen = Screen.Rules }

@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class Screen { Browser, Containers, Rules, Bookmarks, History, Downloads, Settings, FilterLists, ShieldSites }
+enum class Screen { Browser, Containers, Rules, Bookmarks, History, Downloads, Settings, FilterLists, ShieldSites, Scripts }
 
 data class Suggestion(val title: String, val url: String, val fromBookmark: Boolean)
 

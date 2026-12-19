@@ -115,6 +115,7 @@ class TabManager(
     val events: SharedFlow<BrowserEvent> = _events
 
     @Volatile var requestFilter: RequestFilter? = null
+    var scriptHost: dev.nerdx.kapsula.scripts.UserScriptHost? = null
 
     private var rules: List<DomainRuleEntity> = emptyList()
     var settings: Settings = Settings()
@@ -397,6 +398,7 @@ class TabManager(
         }
         wv.setOnLongClickListener { onLongPress(tab, wv) }
         requestFilter?.setupWebView(tab, wv)
+        scriptHost?.setup(tab, wv)
         wv.setFindListener { active, total, done ->
             if (done) { tab.findCurrent = if (total == 0) 0 else active + 1; tab.findTotal = total }
         }
@@ -603,7 +605,7 @@ class TabManager(
         customViewCallback = null
     }
 
-    private fun toast(msg: String) { _events.tryEmit(BrowserEvent.Toast(msg)) }
+    fun toast(msg: String) { _events.tryEmit(BrowserEvent.Toast(msg)) }
 
     /**
      * Decide si una ventana emergente pendiente se abre. Devuelve true si se acepta (y entra en la barra).
@@ -734,6 +736,7 @@ class TabManager(
             tab.pageHost = UrlUtils.host(url)
             tab.loading = true
             tab.blockedCount = 0
+            scriptHost?.onPageStarted(tab)
             updateNav(tab, view)
         }
 

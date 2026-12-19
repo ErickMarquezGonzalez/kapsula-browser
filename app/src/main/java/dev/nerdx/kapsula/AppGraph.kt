@@ -12,6 +12,8 @@ import dev.nerdx.kapsula.data.repo.HistoryRepository
 import dev.nerdx.kapsula.data.repo.RuleRepository
 import dev.nerdx.kapsula.data.repo.ShieldRepository
 import dev.nerdx.kapsula.data.repo.TabRepository
+import dev.nerdx.kapsula.scripts.UserScriptHost
+import dev.nerdx.kapsula.scripts.UserScriptRepository
 import dev.nerdx.kapsula.web.DataCleaner
 import dev.nerdx.kapsula.web.DownloadHelper
 import dev.nerdx.kapsula.web.ProfileManager
@@ -41,4 +43,6 @@ class AppGraph(val app: Application) {
         it.isSiteExempt = shields::isExempt
         tabs.requestFilter = it
     }
+    val userScripts = UserScriptRepository(db.userScripts())
+    val scriptHost = UserScriptHost(app, scope, userScripts, settings, containers, tabs).also { tabs.scriptHost = it }
 }
